@@ -1,0 +1,148 @@
+import React, { useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { BodyDot, Countdown, EventItem, Glyph, openBody, openPass } from '@/components/kit';
+import { Chip, Empty, Header, Item, Loading, Row, Screen, Section, T, Tabs } from '@/components/ui';
+import { useAstro } from '@/hooks/astro';
+import { useTracker } from '@/hooks/tracker';
+import { bodyMeta, CONSTELLATIONS, fixedObjectVisibility, NAMED_STARS, PLANETS, type BodyId } from '@/lib/astro';
+import { describeWindow } from '@/lib/describe';
+import { fmtClock, fmtDay } from '@/lib/format';
+import { cardinal } from '@/lib/geo';
+import { passQuality, visibilityLabel } from '@/lib/orbit';
+import { useSettings } from '@/store/settings';
+import { space, useTheme } from '@/theme';
+
+type Tab = 'planets' | 'stars' | 'sats' | 'events';
+
+export default function Almanac() {
+  const [tab, setTab] = useState<Tab>('planets');
+  return (
+    <Screen>
+      <Header eyebrow="What you can see, and when" title="Almanac" />
+      <Tabs value={tab} onChange={setTab} options={[{ value: 'planets', label: 'Planets' }, { value: 'stars', label: 'Stars' }, { value: 'sats', label: 'Satellites' }, { value: 'events', label: 'Events' }]} />
+      {tab === 'planets' ? <Planets /> : tab === 'stars' ? <Stars /> : tab === 'sats' ? <Sats /> : <Events />}
+    </Screen>
+  );
+}
+
+function Planets() {
+  const a = useAstro();
+  const t = useTracker();
+  const s = useSettings();
+  const { c } = useTheme();
+  if (!t.observer) return <Empty icon="location-outline" title="No location" body="Set your location to see planet times." />;
+  const ids: BodyId[] = ['moon', ...PLANETS.map((p) => p.id)];
+  return (
+    <>
+      <Section label="Next good view, from your location">
+        {ids.map((id) => {
+          const meta = bodyMeta(id)!;
+          const live = a.bodies.find((b) => b.id === id);
+          const w = a.windows[id]?.[0];
+          const r = a.returns[id];
+          const sub = w
+            ? `${fmtDay(w.start.getTime())} · ${describeWindow(w, s.hour12)}`
+            : r ? (r.window ? `${r.reason} Back ${fmtDay(r.window.start.getTime())} · ${describeWindow(r.window, s.hour12)}` : r.reason)
+            : a.ready ? 'Not visible in the next month.' : 'Calculating…';
+          const upNow = live && live.alt > 8 && a.night && t.now > (a.night.civilDusk?.getTime() ?? Infinity) && t.now < (a.night.civilDawn?.getTime() ?? 0);
+          return (
+            <Item key={id} leading={<BodyDot id={id} />} title={meta.name} sub={sub}
+              trailing={upNow ? <T v="label" color={c.good}>Up now</T> : <T v="mono" style={{ fontSize: 12 }}>{live ? `${live.mag.toFixed(1)}m` : ''}</T>}
+              onPress={() => openBody(id)} />
+          );
+        })}
+      </Section>
+      <T v="small">Times are when each one is at least 8° high with the sky dark enough to see it. “m” is magnitude: lower is brighter (Venus ≈ −4, faintest naked-eye stars ≈ 6).</T>
+    </>
+  );
+}
+
+function Stars() {
+  const a = useAstro();
+  const t = useTracker();
+  const s = useSettings();
+  const { c } = useTheme();
+  const rows = useMemo(() => {
+    if (!t.observer || !a.night) return null;
+    const stars = NAMED_STARS.filter((x) => x.mag < 1.6).map((x) => ({ x, v: fixedObjectVisibility(x.ra, x.dec, t.observer!, a.night!) }));
+    const consts = CONSTELLATIONS.filter((k) => k.rank === 1).map((k) => ({ k, v: fixedObjectVisibility(k.ra, k.dec, t.observer!, a.night!) }))
+      .sort((p, q) => (p.v.status === 'tonight' || p.v.status === 'circumpolar' ? 0 : 1) - (q.v.status === 'tonight' || q.v.status === 'circumpolar' ? 0 : 1) || p.v.bestDate.getTime() - q.v.bestDate.getTime());
+    return { stars, consts };
+  }, [t.observer, a.night]);
+  if (!rows) return <Loading label="Reading the stars…" />;
+  const status = (v: ReturnType<typeof fixedObjectVisibility>) =>
+    v.status === 'never' ? 'Never rises from your latitude'
+      : v.visibleFrom && v.visibleTo ? `Tonight ${fmtClock(v.visibleFrom, s.hour12)}–${fmtClock(v.visibleTo, s.hour12)} · highest ${Math.round(v.transitAlt)}° ${cardinal(v.transitAz)}`
+        : v.status === 'circumpolar' ? 'Always above your horizon'
+          : `Not in tonight’s dark sky · best in ${v.bestMonth}`;
+  return (
+    <>
+      <Section label="Brightest stars">
+        {rows.stars.map(({ x, v }) => (
+          <Item key={x.hip} leading={<Glyph kind="star" color={v.status === 'tonight' || v.status === 'circumpolar' ? c.text : c.text3} />} title={x.name!}
+            sub={status(v)} trailing={<T v="mono" style={{ fontSize: 12 }}>{x.mag.toFixed(1)}m</T>} onPress={() => openBody(`star-${x.hip}`)} />
+        ))}
+      </Section>
+      <Section label="Constellations · best month to see each">
+        {rows.consts.map(({ k, v }) => (
+          <Item key={k.id} leading={<Glyph kind="star" color={v.status === 'tonight' || v.status === 'circumpolar' ? c.accent : c.text3} />} title={k.name}
+            sub={v.status === 'never' ? 'Never rises from here' : `${v.status === 'tonight' || v.status === 'circumpolar' ? 'Up tonight · ' : ''}Best around ${v.bestMonth}, highest near midnight`}
+            onPress={() => openBody(`con-${k.id}`)} />
+        ))}
+      </Section>
+    </>
+  );
+}
+
+function Sats() {
+  const t = useTracker();
+  const s = useSettings();
+  const { c } = useTheme();
+  const [visibleOnly, setVisibleOnly] = useState(true);
+  const list = useMemo(() => t.passes.filter((p) => p.setT >= t.now && (!visibleOnly || p.visibility === 'visible')).slice(0, 80), [t.passes, t.now, visibleOnly]);
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof list>();
+    list.forEach((p) => { const k = fmtDay(p.riseT); m.set(k, [...(m.get(k) ?? []), p]); });
+    return [...m.entries()];
+  }, [list]);
+  const tone = { visible: c.good, daylight: c.warn, eclipsed: c.text3 } as const;
+  return (
+    <>
+      <Row gap={space.sm}>
+        <Chip label="Visible to the eye" active={visibleOnly} onPress={() => setVisibleOnly(true)} />
+        <Chip label="All passes" active={!visibleOnly} onPress={() => setVisibleOnly(false)} />
+      </Row>
+      {t.passProgress < 1 ? <Loading label={`Predicting passes · ${Math.round(t.passProgress * 100)}%`} /> : null}
+      {t.passProgress >= 1 && !list.length ? <Empty icon="moon-outline" title="Nothing bright soon" body="Satellites show up best an hour or two after sunset and before sunrise. Try “All passes”." /> : null}
+      {groups.map(([day, ps]) => (
+        <Section key={day} label={day}>
+          {ps.map((p) => (
+            <Item key={p.id} leading={<Glyph kind="sat" color={tone[p.visibility]} />} title={p.name}
+              sub={`${fmtClock(p.riseT, s.hour12)} · ${cardinal(p.riseAz)} → ${cardinal(p.setAz)} · peak ${Math.round(p.peakEl)}° · ${visibilityLabel[p.visibility]} · ${'★'.repeat(passQuality(p))}`}
+              trailing={<Countdown startT={p.riseT} endT={p.setT} now={t.now} />} onPress={() => openPass(p.id)} chevron={false} />
+          ))}
+        </Section>
+      ))}
+    </>
+  );
+}
+
+function Events() {
+  const a = useAstro();
+  const s = useSettings();
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof a.calendar>();
+    a.calendar.forEach((e) => { const k = e.date.toLocaleDateString([], { month: 'long', year: 'numeric' }); m.set(k, [...(m.get(k) ?? []), e]); });
+    return [...m.entries()];
+  }, [a.calendar]);
+  if (!a.ready) return <Loading label="Building the calendar…" />;
+  return (
+    <View style={{ gap: space.xl }}>
+      {groups.map(([month, evs]) => (
+        <Section key={month} label={month}>
+          {evs.map((e) => <EventItem key={e.id} e={e} hour12={s.hour12} />)}
+        </Section>
+      ))}
+    </View>
+  );
+}

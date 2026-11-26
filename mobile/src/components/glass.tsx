@@ -1,0 +1,79 @@
+/**
+ * Glass surfaces and fluid press feedback.
+ *  - iOS 26+: Apple's native Liquid Glass (expo-glass-effect).
+ *  - iOS < 26 and web: real backdrop blur (expo-blur) + a frosted tint.
+ *  - Android: translucent frosted fallback (true blur there needs every screen wrapped in a BlurTargetView).
+ * Every variant adds the same specular top sheen and light edge, so it reads as glass everywhere.
+ */
+import { BlurView } from 'expo-blur';
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { LinearGradient } from 'expo-linear-gradient';
+import React from 'react';
+import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle, type PressableProps } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { PALETTES, useTheme } from '@/theme';
+
+const safe = (f: () => boolean) => { try { return f(); } catch { return false; } };
+export const LIQUID_GLASS = Platform.OS === 'ios' && safe(isGlassEffectAPIAvailable) && safe(isLiquidGlassAvailable);
+const CAN_BLUR = Platform.OS === 'ios' || Platform.OS === 'web';
+
+export function Glass({ children, style, radius = 20, strong, interactive, scheme, tint, pointerEvents }: {
+  children?: React.ReactNode; style?: StyleProp<ViewStyle>; radius?: number; strong?: boolean; interactive?: boolean;
+  /** force the material (e.g. 'dark' over the night sky even in Day theme) */
+  scheme?: 'dark' | 'light'; tint?: string; pointerEvents?: 'auto' | 'none' | 'box-none' | 'box-only';
+}) {
+  const theme = useTheme();
+  const c = scheme === 'dark' ? (theme.mode === 'red' ? PALETTES.red : PALETTES.night) : scheme === 'light' ? PALETTES.day : theme.c;
+  const dark = scheme ? scheme === 'dark' : theme.dark;
+  const wash = CAN_BLUR || LIQUID_GLASS ? c.glass : dark ? 'rgba(24,22,19,0.84)' : 'rgba(250,248,244,0.9)';
+  return (
+    <View pointerEvents={pointerEvents} style={[{ borderRadius: radius, overflow: 'hidden' }, style]}>
+      {LIQUID_GLASS ? (
+        <GlassView style={StyleSheet.absoluteFill} glassEffectStyle={strong ? 'regular' : 'clear'} colorScheme={dark ? 'dark' : 'light'} tintColor={tint} isInteractive={interactive} />
+      ) : CAN_BLUR ? (
+        <BlurView style={StyleSheet.absoluteFill} intensity={strong ? 70 : 45} tint={dark ? 'dark' : 'light'} />
+      ) : null}
+      {!LIQUID_GLASS ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint ?? wash }]} /> : null}
+      {!LIQUID_GLASS ? (
+        <LinearGradient pointerEvents="none" colors={[c.glassSheen, 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[StyleSheet.absoluteFill, { bottom: '50%' }]} />
+      ) : null}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth * 1.5, borderColor: c.glassEdge }]} />
+      {children}
+    </View>
+  );
+}
+
+const APressable = Animated.createAnimatedComponent(Pressable);
+
+/**
+ * Pressable with fluid feedback: squishes on press, lifts slightly on hover (web/iPad pointer).
+ */
+export function Squish({ children, style, scaleTo = 0.94, onPressIn, onPressOut, onHoverIn, onHoverOut, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; scaleTo?: number; children?: React.ReactNode }) {
+  const s = useSharedValue(1);
+  const lift = useSharedValue(0);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value + lift.value * 0.03 }] }));
+  return (
+    <APressable
+      {...rest}
+      onPressIn={(e) => { s.value = withSpring(scaleTo, { damping: 14, stiffness: 420 }); onPressIn?.(e); }}
+      onPressOut={(e) => { s.value = withSpring(1, { damping: 9, stiffness: 260 }); onPressOut?.(e); }}
+      onHoverIn={(e) => { lift.value = withSpring(1, { damping: 15, stiffness: 240 }); onHoverIn?.(e); }}
+      onHoverOut={(e) => { lift.value = withSpring(0, { damping: 15, stiffness: 240 }); onHoverOut?.(e); }}
+      style={[style, anim]}>
+      {children}
+    </APressable>
+  );
+}
+
+/** Round glass icon button used over the sky, map and camera. */
+export function GlassIcon({ children, onPress, size = 40, active, accent, label, scheme = 'dark' }: {
+  children: React.ReactNode; onPress: () => void; size?: number; active?: boolean; accent?: string; label?: string; scheme?: 'dark' | 'light';
+}) {
+  return (
+    <Squish onPress={onPress} accessibilityLabel={label} hitSlop={6} scaleTo={0.88}>
+      <Glass radius={size / 2} scheme={scheme} interactive tint={active && accent ? accent + '33' : undefined} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderWidth: active && accent ? 1 : 0, borderColor: accent }}>
+        {children}
+      </Glass>
+    </Squish>
+  );
+}

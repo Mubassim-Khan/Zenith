@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satellite Tracker</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  :root { --bg:#0a1018; --panel:#111b28; --panel2:#0d1520; --line:#1f3044; --text:#e8eff7; --muted:#7f94aa;
+          --sat:#4cc9f0; --plane:#ffb703; --good:#52d273; --bad:#ef476f; --radius:12px; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:radial-gradient(1200px 600px at 20% -10%, #14263b 0%, var(--bg) 60%); color:var(--text);
+         font:14px/1.45 system-ui,"Segoe UI",sans-serif; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:650; font-size:16px; margin-right:6px; }
+  .brand svg { width:22px; height:22px; }
+  .pill { padding:3px 11px; border-radius:99px; font-size:12px; background:#17263a; color:var(--muted); border:1px solid var(--line); white-space:nowrap; }
+  .pill.good { background:#14301f; color:var(--good); border-color:#1f4a30; }
+  .pill.warn { background:#3a2e12; color:var(--plane); border-color:#5a4616; }
+  .pill.bad { background:#3a1520; color:var(--bad); border-color:#5a1f30; }
+  .spacer { flex:1; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:330px minmax(0,1fr) 380px; gap:12px; padding:12px; }
+  .col { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-height:0; }
+  .card.scroll { overflow:auto; flex:1; }
+  h2 { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 10px; font-weight:650; display:flex; align-items:center; gap:8px; }
+  h2 .tag { margin-left:auto; text-transform:none; letter-spacing:0; font-weight:500; }
+  .name { font-size:22px; font-weight:650; color:var(--sat); line-height:1.15; }
+  .sub { color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+  .stat { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .stat b { display:block; font-size:17px; font-weight:620; font-variant-numeric:tabular-nums; }
+  .stat span { font-size:11px; color:var(--muted); }
+  .bar { height:6px; background:var(--panel2); border-radius:9px; overflow:hidden; margin-top:6px; border:1px solid var(--line); }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,#2a7fb0,var(--sat)); width:0; transition:width .5s; }
+  .barlabel { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:10px; }
+  .log div { padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .log div:last-child { border:0; }
+  .log small { color:var(--muted); display:block; }
+  .arrow { color:var(--muted); }
+  /* map */
+  .mapwrap { position:relative; flex:1; min-height:0; border-radius:var(--radius); overflow:hidden; border:1px solid var(--line); }
+  #map { position:absolute; inset:0; background:#0b1320; }
+  .chips { position:absolute; z-index:500; top:10px; left:54px; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { background:rgba(13,21,32,.88); backdrop-filter:blur(6px); color:var(--text); border:1px solid var(--line); border-radius:99px; padding:4px 11px; font-size:12px; cursor:pointer; user-select:none; display:flex; align-items:center; gap:6px; }
+  .chip i { width:9px; height:9px; border-radius:50%; background:var(--muted); display:inline-block; }
+  .chip.on { border-color:#335472; } .chip.on i.s { background:var(--sat); } .chip.on i.p { background:var(--plane); } .chip.on i.t { background:#9b8cff; } .chip.on i.f { background:var(--good); }
+  .chip:not(.on) { opacity:.55; }
+  .legend { position:absolute; z-index:500; bottom:10px; left:10px; background:rgba(13,21,32,.88); border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:11px; color:var(--muted); }
+  .leaflet-container { font:inherit; }
+  .leaflet-control-attribution { background:transparent !important; color:rgba(127,148,170,.55) !important; font-size:9px !important; padding:0 6px !important; }
+  .leaflet-control-attribution a { color:inherit !important; text-decoration:none; }
+  .leaflet-control-layers { background:rgba(13,21,32,.88) !important; color:var(--text) !important; border:1px solid var(--line) !important; border-radius:10px !important; }
+  .leaflet-control-layers-toggle { filter:invert(1); }
+  .plane-ic { color:var(--plane); filter:drop-shadow(0 0 3px #000); }
+  .plane-ic svg { width:18px; height:18px; transition:transform .6s linear; display:block; }
+  .leaflet-tooltip { background:#0d1520; color:var(--text); border:1px solid var(--line); box-shadow:none; }
+  .leaflet-tooltip-top:before { border-top-color:var(--line); }
+  /* right */
+  canvas { width:100%; display:block; aspect-ratio:1; }
+  .tabs { display:flex; gap:4px; margin-bottom:10px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:3px; }
+  .tabs button { flex:1; background:none; border:0; color:var(--muted); padding:6px; border-radius:8px; cursor:pointer; font:inherit; }
+  .tabs button.on { background:#1d324a; color:var(--text); }
+  .pane { display:none; } .pane.on { display:block; }
+  label { display:block; font-size:12px; color:var(--muted); margin:12px 0 4px; }
+  select, input { width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  input[type=range] { padding:0; accent-color:var(--sat); }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button.btn { background:#1b2f46; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; cursor:pointer; font:inherit; }
+  button.btn:hover { border-color:var(--sat); } button.btn.on { background:var(--sat); color:#06222c; border-color:var(--sat); font-weight:600; }
+  .err { color:var(--bad); font-size:12px; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+  th { text-align:left; color:var(--muted); font-weight:500; font-size:11px; padding:0 4px 6px; }
+  td { padding:5px 4px; border-top:1px solid var(--line); }
+  tr.pl { cursor:pointer; } tr.pl:hover td { background:#16263a; }
+  .callsign { color:var(--plane); font-weight:600; }
+  .note { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5; }
+  .banner { font-size:12px; color:var(--muted); background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-top:12px; line-height:1.5; }
+  @media (max-width:1150px) { body { display:block; } main { display:flex; flex-direction:column; } .mapwrap { height:420px; flex:none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#4cc9f0" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="#4cc9f0"/><path d="M4 12a8 8 0 0 1 8-8M7 12a5 5 0 0 1 5-5M20 12a8 8 0 0 1-8 8M17 12a5 5 0 0 1-5 5"/></svg>
+    Satellite Tracker
+  </div>
+  <span class="pill" id="simtime">--</span>
+  <span class="pill" id="status">starting…</span>
+  <span class="pill" id="count">--</span>
+  <span class="spacer"></span>
+  <span class="pill" id="fresh" title="Satellite positions are calculated from orbital elements (TLEs)">--</span>
+  <span class="pill" id="adsb">aircraft: --</span>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <section class="col">
+    <div class="card">
+      <h2>Tracking <span class="tag"><span class="pill" id="mode">auto</span></span></h2>
+      <div id="cur"></div>
+      <div class="barlabel"><span>Elevation</span><span id="elv">--</span></div>
+      <div class="bar"><i id="elbar"></i></div>
+      <div class="grid" id="stats"></div>
+      <button class="btn" id="auto" style="display:none;margin-top:12px;width:100%">↩ Back to automatic handover</button>
+    </div>
+    <div class="card scroll">
+      <h2>Handover log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+
+  <!-- CENTER -->
+  <section class="mapwrap">
+    <div id="map"></div>
+    <div class="chips" id="chips">
+      <div class="chip on" data-l="sats"><i class="s"></i>Satellites</div>
+      <div class="chip on" data-l="planes"><i class="p"></i>Aircraft</div>
+      <div class="chip on" data-l="track"><i class="t"></i>Ground track</div>
+      <div class="chip on" data-l="foot"><i class="f"></i>Footprint</div>
+    </div>
+    <div class="legend">Click a satellite to lock on it · click the map to move your location</div>
+  </section>
+
+  <!-- RIGHT -->
+  <section class="col">
+    <div class="card">
+      <h2>Sky view <span class="tag sub">you at centre · N up</span></h2>
+      <canvas id="sky" width="760" height="760"></canvas>
+    </div>
+    <div class="card scroll">
+      <div class="tabs" id="tabs">
+        <button class="on" data-p="air">Aircraft</button>
+        <button data-p="sim">Simulation</button>
+        <button data-p="set">Settings</button>
+      </div>
+
+      <div class="pane on" id="p-air">
+        <div class="sub" id="airsum" style="margin-bottom:8px">--</div>
+        <table><thead><tr><th>Flight</th><th>Type</th><th>Alt</th><th>Spd</th><th>Dist</th><th>El</th></tr></thead><tbody id="airs"></tbody></table>
+        <div class="note">Live ADS-B (adsb.lol). Aircraft are always real-time — the speed controls only affect satellites.</div>
+      </div>
+
+      <div class="pane" id="p-sim">
+        <div class="row"><button class="btn" id="pause">Pause</button><button class="btn" id="reset">Reset to now</button></div>
+        <label>Speed (satellites only)</label>
+        <div class="row" id="warps"></div>
+        <div class="banner" id="simnote"></div>
+      </div>
+
+      <div class="pane" id="p-set">
+        <label>Satellite group</label><select id="group"></select>
+        <label>Handover strategy</label>
+        <select id="strategy">
+          <option value="longest">Longest remaining pass (fewest switches)</option>
+          <option value="highest">Highest in the sky</option>
+        </select>
+        <label>Minimum elevation: <b id="minv">10</b>°</label>
+        <input type="range" id="min" min="0" max="60" value="10">
+        <div class="row">
+          <div><label>Latitude</label><input id="lat" type="number" step="0.01"></div>
+          <div><label>Longitude</label><input id="lon" type="number" step="0.01"></div>
+        </div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="setloc">Set location</button><button class="btn" id="geo">Use my location</button></div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="planesOn" style="width:auto"> Fetch live aircraft (ADS-B)</label>
+        <div class="err" id="err"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const WARPS = [1, 10, 60, 300, 1000];
+const PLANE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>';
+let S = null, busy = false, built = false, lastTrackKey = '';
+const layersOn = { sats: true, planes: true, track: true, foot: true };
+
+// ---------- map
+const map = L.map('map', { worldCopyJump: true, zoomControl: true, attributionControl: false }).setView([25, 50], 3);
+// Esri's free basemaps: a proper dark canvas, satellite imagery and a light canvas (no API key).
+// Their terms require a credit, kept as a compact one-liner (Leaflet's own link/flag prefix is removed).
+const esri = (svc) => `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`;
+const credit = 'Esri, HERE, Garmin, © OpenStreetMap contributors';
+const dark = L.layerGroup([
+  L.tileLayer(esri('Canvas/World_Dark_Gray_Base'), { maxZoom: 16, attribution: credit }),
+  L.tileLayer(esri('Canvas/World_Dark_Gray_Reference'), { maxZoom: 16 }),
+]).addTo(map);
+const imagery = L.layerGroup([
+  L.tileLayer(esri('World_Imagery'), { maxZoom: 18, attribution: 'Esri, Maxar, Earthstar Geographics' }),
+  L.tileLayer(esri('Reference/World_Boundaries_and_Places'), { maxZoom: 18 }),
+]);
+const light = L.tileLayer(esri('Canvas/World_Light_Gray_Base'), { maxZoom: 16, attribution: credit });
+L.control.layers({ Dark: dark, Satellite: imagery, Light: light }, null, { position: 'bottomright' }).addTo(map);
+L.control.attribution({ prefix: false, position: 'bottomright' }).addTo(map);
+const canvas = L.canvas({ padding: .5 });
+const meMarker = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#ef476f', fillOpacity: 1 }).addTo(map).bindTooltip('You');
+const footprint = L.circle([0, 0], { color: '#52d273', weight: 1.5, fillColor: '#52d273', fillOpacity: .06, interactive: false }).addTo(map);
+const trackLayer = L.layerGroup().addTo(map);
+const satMarkers = new Map(), planeMarkers = new Map();
+const curMarker = L.circleMarker([0, 0], { radius: 10, color: '#fff', weight: 2, fillColor: '#4cc9f0', fillOpacity: 1 }).addTo(map);
+map.on('click', e => cfg({ lat: e.latlng.lat.toFixed(3), lon: (((e.latlng.lng + 180) % 360 + 360) % 360 - 180).toFixed(3) }));
+
+// ---------- helpers
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 1) => Number(n).toFixed(d);
+const dur = s => { s = Math.round(s); return Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
+const utc = t => new Date(t * 1000).toISOString();
+function splitTrack(pts) { const out = []; let seg = []; pts.forEach((p, i) => { if (i && Math.abs(p[1] - pts[i - 1][1]) > 180) { out.push(seg); seg = []; } seg.push(p); }); out.push(seg); return out; }
+function footprintKm(alt, minEl) { const R = 6371, e = minEl * Math.PI / 180; return R * (Math.acos(R / (R + alt) * Math.cos(e)) - e); }
+const flightLevel = ft => ft >= 1000 ? 'FL' + String(Math.round(ft / 100)).padStart(3, '0') : (ft === 0 ? 'GND' : ft + 'ft');
+function age(h) { return h == null ? '?' : h < 1 ? Math.round(h * 60) + ' min' : h < 48 ? h.toFixed(1) + ' h' : (h / 24).toFixed(1) + ' d'; }
+
+// ---------- api
+async function api(p) { return (await fetch(p)).json(); }
+async function cfg(params) { S = await api('/api/config?' + new URLSearchParams(params)); render(); }
+async function poll() { if (busy) return; busy = true; try { S = await api('/api/state'); render(); } catch (e) { $('status').textContent = 'server offline'; $('status').className = 'pill bad'; } busy = false; }
+
+// ---------- build controls once
+function build() {
+  S.groups.forEach(x => { const o = document.createElement('option'); o.value = o.textContent = x; $('group').appendChild(o); });
+  WARPS.forEach(x => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = x + '×'; b.dataset.w = x; b.onclick = () => cfg({ warp: x }); $('warps').appendChild(b); });
+  $('group').onchange = () => { $('status').textContent = 'loading ' + $('group').value + '…'; cfg({ group: $('group').value }); };
+  $('strategy').onchange = e => cfg({ strategy: e.target.value });
+  $('min').oninput = () => $('minv').textContent = $('min').value;
+  $('min').onchange = () => cfg({ min_elev: $('min').value });
+  $('pause').onclick = () => cfg({ warp: S.warp === 0 ? 1 : 0 });
+  $('reset').onclick = () => cfg({ reset: 1, warp: 1 });
+  $('auto').onclick = () => cfg({ auto: 1 });
+  $('setloc').onclick = () => cfg({ lat: $('lat').value, lon: $('lon').value });
+  $('planesOn').onchange = e => cfg({ planes: e.target.checked ? 1 : 0 });
+  $('geo').onclick = () => navigator.geolocation && navigator.geolocation.getCurrentPosition(
+    p => cfg({ lat: p.coords.latitude.toFixed(3), lon: p.coords.longitude.toFixed(3) }),
+    () => $('err').textContent = 'Location permission denied');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
+  });
+  document.querySelectorAll('.chip').forEach(c => c.onclick = () => { layersOn[c.dataset.l] = !layersOn[c.dataset.l]; c.classList.toggle('on'); render(); });
+  $('lat').value = S.observer.lat; $('lon').value = S.observer.lon; $('min').value = S.min_elev; $('minv').textContent = S.min_elev;
+  built = true;
+}
+
+// ---------- render
+function render() {
+  if (!S) return;
+  if (!built && S.groups) build();
+  if (document.activeElement !== $('group')) $('group').value = S.group;
+  $('strategy').value = S.strategy; $('planesOn').checked = S.planes.enabled;
+  $('err').textContent = S.error || '';
+
+  $('simtime').textContent = utc(S.sim_time).replace('T', ' ').slice(0, 19) + ' UTC' + (S.warp !== 1 ? ' · ' + (S.warp === 0 ? 'paused' : S.warp + '×') : ' · real time');
+  const c = S.current;
+  $('status').textContent = c ? '● tracking' : 'no satellite in range'; $('status').className = 'pill ' + (c ? 'good' : 'warn');
+  $('count').textContent = (S.in_range ?? 0) + ' in range · ' + S.n + ' loaded';
+  $('mode').textContent = S.manual ? 'manual lock' : 'auto handover'; $('mode').className = 'pill ' + (S.manual ? 'warn' : 'good');
+  $('auto').style.display = S.manual ? 'block' : 'none';
+
+  const fe = S.data.epoch_age_h, stale = fe > 72;
+  $('fresh').textContent = 'orbit data ' + age(fe) + ' old · positions calculated'; $('fresh').className = 'pill ' + (stale ? 'bad' : '');
+  const P = S.planes;
+  $('adsb').textContent = !P.enabled ? 'aircraft: off' : P.error ? 'aircraft: feed error' : P.age_s == null ? 'aircraft: loading…' : 'aircraft: ' + P.list.length + ' live · ' + Math.round(P.age_s) + 's ago';
+  $('adsb').className = 'pill ' + (!P.enabled ? '' : P.error ? 'bad' : 'good');
+
+  document.querySelectorAll('#warps button').forEach(b => b.classList.toggle('on', +b.dataset.w === S.warp));
+  $('pause').textContent = S.warp === 0 ? 'Resume' : 'Pause'; $('pause').classList.toggle('on', S.warp === 0);
+  $('simnote').innerHTML = 'Satellite positions are <b>calculated</b> (SGP4) from public orbital elements, accurate to roughly a kilometre when the data is fresh. Speeding up time re-computes where they <i>would</i> be. Aircraft are real live ADS-B reports.';
+
+  // tracking card
+  $('cur').innerHTML = c ? `<div class="name">${c.name}</div><div class="sub">NORAD ${c.norad}</div>` : `<div class="name" style="color:var(--muted)">—</div><div class="sub">Waiting for a satellite above ${S.min_elev}°…</div>`;
+  $('elv').textContent = c ? fmt(c.el) + '°' : '--';
+  $('elbar').style.width = c ? Math.max(2, Math.min(100, c.el / 90 * 100)) + '%' : '0';
+  const stats = c ? [['Azimuth', fmt(c.az) + '°'], ['Range', fmt(c.range, 0) + ' km'], ['Altitude', fmt(c.alt, 0) + ' km'], ['Speed', fmt(c.speed, 2) + ' km/s'],
+    ['Sets in', c.sets_in == null ? '> 40 min' : dur(c.sets_in)], ['Sub-point', fmt(c.lat, 1) + '°, ' + fmt(c.lon, 1) + '°']] : [];
+  $('stats').innerHTML = stats.map(s => `<div class="stat"><b>${s[1]}</b><span>${s[0]}</span></div>`).join('');
+  $('log').innerHTML = (S.log || []).map(l => `<div>${l.from ? l.from + ' <span class="arrow">→</span> ' : ''}<b>${l.to}</b><small>${utc(l.t).slice(11, 19)} UTC${l.el ? ' · locked at ' + l.el + '°' : ''}</small></div>`).join('')
+    || '<div class="sub">No handovers yet</div>';
+
+  renderMap(); renderPlanes(); drawSky();
+}
+
+function renderMap() {
+  const o = S.observer, c = S.current;
+  meMarker.setLatLng([o.lat, o.lon]);
+
+  // other satellites
+  const seen = new Set();
+  if (layersOn.sats) (S.map_sats || []).forEach(([la, lo, nm, id, inr]) => {
+    seen.add(id);
+    let m = satMarkers.get(id);
+    if (!m) { m = L.circleMarker([la, lo], { renderer: canvas, radius: 4 }).addTo(map).bindTooltip(nm); m.on('click', ev => { L.DomEvent.stopPropagation(ev); cfg({ lock: id }); }); satMarkers.set(id, m); }
+    m.setLatLng([la, lo]).setStyle({ color: inr ? '#52d273' : '#64788f', fillColor: inr ? '#52d273' : '#64788f', fillOpacity: .85, weight: 1 });
+    m.setTooltipContent(nm);
+  });
+  for (const [id, m] of satMarkers) if (!seen.has(id)) { map.removeLayer(m); satMarkers.delete(id); }
+
+  if (c) {
+    curMarker.setLatLng([c.lat, c.lon]).setStyle({ opacity: 1, fillOpacity: 1 });
+    if (layersOn.foot) footprint.setLatLng([c.lat, c.lon]).setRadius(footprintKm(c.alt, S.min_elev) * 1000).setStyle({ opacity: .9, fillOpacity: .06 }); else footprint.setStyle({ opacity: 0, fillOpacity: 0 });
+    const key = c.name + layersOn.track + (S.track[0] || []).join(',');
+    if (key !== lastTrackKey) {
+      lastTrackKey = key; trackLayer.clearLayers();
+      if (layersOn.track) splitTrack(S.track).forEach(seg => L.polyline(seg, { color: '#9b8cff', weight: 2, dashArray: '5 7' }).addTo(trackLayer));
+    }
+  } else { curMarker.setStyle({ opacity: 0, fillOpacity: 0 }); footprint.setStyle({ opacity: 0, fillOpacity: 0 }); trackLayer.clearLayers(); lastTrackKey = ''; }
+}
+
+function renderPlanes() {
+  const P = S.planes, list = P.list || [], seen = new Set();
+  list.forEach(p => {
+    if (!layersOn.planes || !P.enabled) return;
+    seen.add(p.id);
+    let m = planeMarkers.get(p.id);
+    if (!m) {
+      m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'plane-ic', html: PLANE_SVG, iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false }).addTo(map).bindTooltip('');
+      planeMarkers.set(p.id, m);
+    }
+    m.setLatLng([p.lat, p.lon]);
+    const svg = m.getElement() && m.getElement().firstChild;
+    if (svg) svg.style.transform = `rotate(${p.trk ?? 0}deg)`;
+    m.setTooltipContent(`<b>${p.call}</b> ${p.type || ''}<br>${flightLevel(p.alt)} · ${p.gs} kt`);
+  });
+  for (const [id, m] of planeMarkers) if (!seen.has(id)) { map.removeLayer(m); planeMarkers.delete(id); }
+
+  $('airsum').textContent = !P.enabled ? 'Aircraft feed is off (enable in Settings).' : P.error ? 'Feed error: ' + P.error
+    : `${list.length} aircraft within ${P.radius_nm} nm of you · ${list.filter(p => p.el > 0).length} above your horizon`;
+  const rows = [...list].sort((a, b) => a.rng - b.rng).slice(0, 25);
+  $('airs').innerHTML = rows.map(p => `<tr class="pl" data-id="${p.id}"><td class="callsign">${p.call}</td><td>${p.type || '—'}</td><td>${flightLevel(p.alt)}</td><td>${p.gs}</td><td>${Math.round(p.rng)} km</td><td>${p.el.toFixed(0)}°</td></tr>`).join('');
+  document.querySelectorAll('tr.pl').forEach(r => r.onclick = () => { const p = list.find(x => x.id === r.dataset.id); if (p) map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 7)); });
+}
+
+function drawSky() {
+  const cv = $('sky'), g = cv.getContext('2d'), W = cv.width, R = W / 2 - 40, cx = W / 2, cy = W / 2;
+  g.clearRect(0, 0, W, W);
+  const pt = (az, el) => { const r = R * (90 - el) / 90, a = az * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+  g.lineWidth = 1.5; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const bg = g.createRadialGradient(cx, cy, 0, cx, cy, R); bg.addColorStop(0, '#12263b'); bg.addColorStop(1, '#0b1523');
+  g.fillStyle = bg; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  g.strokeStyle = '#223a54'; [0, 30, 60].forEach(el => { g.beginPath(); g.arc(cx, cy, R * (90 - el) / 90, 0, 7); g.stroke(); });
+  g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+  g.fillStyle = '#7f94aa'; g.font = '600 26px system-ui';
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, a]) => { const [x, y] = pt(a, -11); g.fillText(t, x, y); });
+  g.font = '18px system-ui'; g.fillText('60°', cx + 6, cy - R * 30 / 90 + 14); g.fillText('30°', cx + 6, cy - R * 60 / 90 + 14);
+  g.strokeStyle = '#ef476f'; g.setLineDash([8, 8]); g.beginPath(); g.arc(cx, cy, R * (90 - S.min_elev) / 90, 0, 7); g.stroke(); g.setLineDash([]);
+
+  if (S.sky_path && S.sky_path.length > 1) {
+    g.strokeStyle = '#4cc9f0'; g.lineWidth = 2.5; g.setLineDash([6, 7]); g.beginPath();
+    S.sky_path.forEach((p, i) => { const [x, y] = pt(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
+  }
+  // planes
+  if (layersOn.planes && S.planes.enabled) (S.planes.list || []).filter(p => p.el > 0).forEach(p => {
+    const [x, y] = pt(p.az, p.el); g.save(); g.translate(x, y); g.rotate((p.trk ?? 0) * Math.PI / 180);
+    g.fillStyle = '#ffb703'; g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 8); g.lineTo(0, 4); g.lineTo(-6, 8); g.closePath(); g.fill(); g.restore();
+  });
+  // satellites
+  if (layersOn.sats) (S.sky_sats || []).forEach(([n, az, el, cur]) => {
+    const [x, y] = pt(az, el);
+    g.beginPath(); g.fillStyle = cur ? '#4cc9f0' : (el >= S.min_elev ? '#52d273' : '#4a5d72'); g.arc(x, y, cur ? 11 : 5.5, 0, 7); g.fill();
+    if (cur) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#e8eff7'; g.font = '600 22px system-ui'; g.textAlign = 'left'; g.fillText(n, x + 17, y); g.textAlign = 'center'; }
+  });
+}
+
+setInterval(poll, 700); poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,292 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import React from 'react';
+import {
+  ActivityIndicator, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextProps, TextStyle, View, ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Glass, Squish } from './glass';
+import { alpha, F, radius, space, useTheme } from '@/theme';
+
+export type IconName = React.ComponentProps<typeof Ionicons>['name'];
+export const tap = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
+
+// ------------------------------------------------------------------ type
+type Variant = 'display' | 'title' | 'serif' | 'heading' | 'body' | 'small' | 'label' | 'mono' | 'num';
+export function T({ v = 'body', color, style, ...p }: TextProps & { v?: Variant; color?: string }) {
+  const { c } = useTheme();
+  const base: Record<Variant, TextStyle> = {
+    display: { fontFamily: F.serif, fontSize: 44, lineHeight: 48, letterSpacing: -0.6, color: c.text },
+    title: { fontFamily: F.serif, fontSize: 34, lineHeight: 38, letterSpacing: -0.4, color: c.text },
+    serif: { fontFamily: F.serif, fontSize: 24, lineHeight: 28, color: c.text },
+    heading: { fontFamily: F.sansSemi, fontSize: 16, lineHeight: 21, letterSpacing: -0.15, color: c.text },
+    body: { fontFamily: F.sans, fontSize: 15, lineHeight: 22, color: c.text2 },
+    small: { fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: c.text3 },
+    label: { fontFamily: F.monoMedium, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.9, textTransform: 'uppercase', color: c.text3 },
+    mono: { fontFamily: F.mono, fontSize: 14, lineHeight: 19, color: c.text, fontVariant: ['tabular-nums'] },
+    num: { fontFamily: F.serif, fontSize: 30, lineHeight: 34, color: c.text, fontVariant: ['tabular-nums'] },
+  };
+  return <Text {...p} style={[base[v], color ? { color } : null, style]} />;
+}
+
+// ------------------------------------------------------------------ layout
+export function Screen({ children, scroll = true, style, bottomPad = 120, padTop = true }: {
+  children: React.ReactNode; scroll?: boolean; style?: StyleProp<ViewStyle>; bottomPad?: number; padTop?: boolean;
+}) {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const inner = { paddingTop: padTop ? insets.top + space.sm : 0, paddingHorizontal: space.lg };
+  if (!scroll) return <View style={[{ flex: 1, backgroundColor: c.bg }, inner, style]}>{children}</View>;
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[inner, { paddingBottom: bottomPad, gap: space.xl }, style]} showsVerticalScrollIndicator={false}>
+      {children}
+    </ScrollView>
+  );
+}
+
+/** Large editorial header: serif title, optional eyebrow and right-hand actions. */
+export function Header({ title, eyebrow, sub, right }: { title: string; eyebrow?: string; sub?: string; right?: React.ReactNode }) {
+  return (
+    <View style={{ gap: 6, paddingTop: space.sm }}>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          {eyebrow ? <T v="label">{eyebrow}</T> : null}
+          <T v="title" numberOfLines={1} adjustsFontSizeToFit>{title}</T>
+        </View>
+        {right ? <Row gap={8}>{right}</Row> : null}
+      </Row>
+      {sub ? <T v="body">{sub}</T> : null}
+    </View>
+  );
+}
+
+export function Row({ children, style, gap = space.md }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; gap?: number }) {
+  return <View style={[{ flexDirection: 'row', alignItems: 'center', gap }, style]}>{children}</View>;
+}
+
+/** A labelled group of rows separated by hairlines (Vercel-style list). */
+export function Section({ label, action, onAction, children, flush }: { label?: string; action?: string; onAction?: () => void; children: React.ReactNode; flush?: boolean }) {
+  const { c } = useTheme();
+  const kids = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View style={{ gap: space.sm }}>
+      {label ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T v="label">{label}</T>
+          {action ? <Pressable onPress={onAction} hitSlop={10}><T v="label" color={c.accent}>{action} →</T></Pressable> : null}
+        </Row>
+      ) : null}
+      <View style={flush ? null : { borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong, borderRadius: radius.md, backgroundColor: c.surface, overflow: 'hidden' }}>
+        {kids.map((k, i) => (
+          <View key={i} style={i ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line } : null}>{k}</View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export function Item({ title, sub, leading, trailing, onPress, titleColor, chevron = !!onPress }: {
+  title: string; sub?: string; leading?: React.ReactNode; trailing?: React.ReactNode; onPress?: () => void; titleColor?: string; chevron?: boolean;
+}) {
+  const { c } = useTheme();
+  const body = (
+    <Row style={{ paddingHorizontal: space.lg, paddingVertical: 13 }} gap={space.md}>
+      {leading}
+      <View style={{ flex: 1, gap: 1 }}>
+        <T v="heading" numberOfLines={1} color={titleColor} style={{ fontSize: 15 }}>{title}</T>
+        {sub ? <T v="small" numberOfLines={3}>{sub}</T> : null}
+      </View>
+      {trailing}
+      {chevron ? <Ionicons name="chevron-forward" size={15} color={c.text3} /> : null}
+    </Row>
+  );
+  if (!onPress) return body;
+  return <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : 'transparent' })}>{body}</Pressable>;
+}
+
+export function Card({ children, style, onPress, tone }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; tone?: string }) {
+  const { c } = useTheme();
+  const box = <View style={[{ backgroundColor: c.surface, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: tone ?? c.lineStrong, padding: space.lg }, style]}>{children}</View>;
+  if (!onPress) return box;
+  return <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>{box}</Pressable>;
+}
+
+export function Divider({ inset = 0 }: { inset?: number }) {
+  const { c } = useTheme();
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line, marginLeft: inset }} />;
+}
+
+// ------------------------------------------------------------------ atoms
+export function Tag({ label, color, solid, icon }: { label: string; color?: string; solid?: boolean; icon?: IconName }) {
+  const { c } = useTheme();
+  const col = color ?? c.text2;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: alpha(col, 0.5), backgroundColor: solid ? col : alpha(col, 0.08) }}>
+      {icon ? <Ionicons name={icon} size={11} color={solid ? c.bg : col} /> : null}
+      <Text style={{ fontFamily: F.monoMedium, fontSize: 10.5, letterSpacing: 0.6, textTransform: 'uppercase', color: solid ? c.bg : col }}>{label}</Text>
+    </View>
+  );
+}
+
+export function Dot({ color, size = 7 }: { color: string; size?: number }) {
+  return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />;
+}
+
+export function Button({ title, onPress, icon, kind = 'primary', loading, disabled, style, small }: {
+  title: string; onPress: () => void; icon?: IconName; kind?: 'primary' | 'secondary' | 'accent' | 'ghost' | 'danger' | 'glass'; loading?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; small?: boolean;
+}) {
+  const { c } = useTheme();
+  const glass = kind === 'glass';
+  const bg = { primary: c.invert, secondary: c.surface, accent: c.accent, ghost: 'transparent', danger: 'transparent', glass: 'transparent' }[kind];
+  const fg = { primary: c.onInvert, secondary: c.text, accent: c.onAccent, ghost: c.text, danger: c.bad, glass: '#F2EEE6' }[kind];
+  const border = kind === 'secondary' ? c.lineStrong : kind === 'danger' ? alpha(c.bad, 0.5) : 'transparent';
+  const inner = (
+    <>
+      {loading ? <ActivityIndicator color={fg} size="small" /> : icon ? <Ionicons name={icon} size={small ? 15 : 17} color={fg} /> : null}
+      <Text style={{ fontFamily: F.sansSemi, fontSize: small ? 13.5 : 15, color: fg, letterSpacing: -0.1 }}>{title}</Text>
+    </>
+  );
+  const pad = { paddingVertical: small ? 9 : 13, paddingHorizontal: small ? 14 : 18, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 8 };
+  return (
+    <Squish disabled={disabled || loading} onPress={() => { tap(); onPress(); }} scaleTo={0.95} style={[{ opacity: disabled ? 0.4 : 1 }, style]}>
+      {glass ? (
+        <Glass scheme="dark" interactive radius={radius.pill} style={pad}>{inner}</Glass>
+      ) : (
+        <View style={[pad, { backgroundColor: bg, borderColor: border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.sm }]}>{inner}</View>
+      )}
+    </Squish>
+  );
+}
+
+export function IconButton({ name, onPress, active, size = 38, label }: { name: IconName; onPress: () => void; active?: boolean; size?: number; label?: string }) {
+  const { c } = useTheme();
+  return (
+    <Squish accessibilityLabel={label} onPress={() => { tap(); onPress(); }} hitSlop={6} scaleTo={0.88}>
+      <Glass radius={size / 2} interactive tint={active ? c.accentSoft : undefined} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderWidth: active ? 1 : 0, borderColor: c.accent }}>
+        <Ionicons name={name} size={size * 0.46} color={active ? c.accent : c.text} />
+      </Glass>
+    </Squish>
+  );
+}
+
+export function Chip({ label, active, onPress, icon }: { label: string; active?: boolean; onPress: () => void; icon?: IconName }) {
+  const { c } = useTheme();
+  return (
+    <Squish onPress={() => { tap(); onPress(); }} scaleTo={0.92}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: active ? c.text : c.lineStrong, backgroundColor: active ? c.invert : 'transparent' }}>
+      {icon ? <Ionicons name={icon} size={13} color={active ? c.onInvert : c.text2} /> : null}
+      <Text style={{ fontFamily: F.sansMedium, fontSize: 13, color: active ? c.onInvert : c.text2 }}>{label}</Text>
+    </Squish>
+  );
+}
+
+/** Underlined tabs (editorial). */
+export function Tabs<V extends string>({ value, options, onChange }: { value: V; options: { value: V; label: string }[]; onChange: (v: V) => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: space.xl, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => { tap(); onChange(o.value); }} style={{ paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: on ? c.accent : 'transparent', marginBottom: -StyleSheet.hairlineWidth }}>
+            <Text style={{ fontFamily: on ? F.sansSemi : F.sans, fontSize: 14.5, color: on ? c.text : c.text3 }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Segmented<V extends string>({ value, options, onChange }: { value: V; options: { value: V; label: string; icon?: IconName }[]; onChange: (v: V) => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', padding: 3, gap: 3, borderRadius: radius.sm, backgroundColor: c.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line }}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => { tap(); onChange(o.value); }}
+            style={{ flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: radius.xs + 2, backgroundColor: on ? c.surface : 'transparent', borderWidth: on ? StyleSheet.hairlineWidth : 0, borderColor: c.lineStrong }}>
+            {o.icon ? <Ionicons name={o.icon} size={14} color={on ? c.text : c.text3} /> : null}
+            <Text style={{ fontFamily: on ? F.sansSemi : F.sansMedium, fontSize: 13, color: on ? c.text : c.text3 }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Key figure: mono label over a value. `serif` for hero numbers. */
+export function Stat({ label, value, unit, color, serif }: { label: string; value: string; unit?: string; color?: string; serif?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flex: 1, gap: 4, minWidth: 90 }}>
+      <T v="label">{label}</T>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: serif ? F.serif : F.mono, fontSize: serif ? 26 : 16, color: color ?? c.text, fontVariant: ['tabular-nums'] }}>
+        {value}{unit ? <Text style={{ fontFamily: F.mono, fontSize: 11, color: c.text3 }}> {unit}</Text> : null}
+      </Text>
+    </View>
+  );
+}
+
+/** A grid of stats with hairline dividers. */
+export function StatGrid({ items, cols = 2 }: { items: { label: string; value: string; unit?: string; color?: string }[]; cols?: number }) {
+  const { c } = useTheme();
+  const rows: typeof items[] = [];
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+  return (
+    <View style={{ borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong, borderRadius: radius.md, overflow: 'hidden', backgroundColor: c.surface }}>
+      {rows.map((r, i) => (
+        <View key={i} style={{ flexDirection: 'row', borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: c.line }}>
+          {r.map((it, j) => (
+            <View key={j} style={{ flex: 1, padding: space.md, borderLeftWidth: j ? StyleSheet.hairlineWidth : 0, borderLeftColor: c.line }}>
+              <Stat {...it} />
+            </View>
+          ))}
+          {r.length < cols ? <View style={{ flex: cols - r.length }} /> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function Empty({ icon, title, body, action }: { icon: IconName; title: string; body: string; action?: React.ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ alignItems: 'center', paddingVertical: space.xl, gap: space.sm }}>
+      <Ionicons name={icon} size={26} color={c.text3} />
+      <T v="serif" style={{ marginTop: space.xs, textAlign: 'center' }}>{title}</T>
+      <T v="body" style={{ textAlign: 'center', maxWidth: 300 }}>{body}</T>
+      {action}
+    </View>
+  );
+}
+
+export function Loading({ label }: { label: string }) {
+  const { c } = useTheme();
+  return <Row gap={space.md} style={{ padding: space.lg }}><ActivityIndicator color={c.text2} /><T v="body">{label}</T></Row>;
+}
+
+export function BackBar({ title, right }: { title?: string; right?: React.ReactNode }) {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Row style={{ justifyContent: 'space-between', paddingTop: insets.top + 4, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} hitSlop={12} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        <Ionicons name="chevron-back" size={20} color={c.text} />
+        <T v="body" color={c.text}>{title ?? 'Back'}</T>
+      </Pressable>
+      {right}
+    </Row>
+  );
+}
+
+/** Thin horizontal meter (0–1). */
+export function Meter({ value, color }: { value: number; color?: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ height: 3, backgroundColor: c.line, borderRadius: 2, overflow: 'hidden' }}>
+      <View style={{ height: 3, width: `${Math.max(0, Math.min(1, value)) * 100}%`, backgroundColor: color ?? c.accent }} />
+    </View>
+  );
+}

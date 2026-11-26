@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# cached orbital element downloads (re-fetched automatically)
+*.tle
+
+# editor / local tooling
+.claude/
+.vscode/
+.idea/
+.DS_Store
+
+# env
+.env
+.env*.local

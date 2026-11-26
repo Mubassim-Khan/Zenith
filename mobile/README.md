@@ -1,0 +1,49 @@
+# Zenith
+
+*Everything above you.* A planetarium, a flight and satellite tracker, and an almanac in one app (Expo / React Native). It tells you what is overhead, **when you can actually see it from where you are**, and guides you to it with the camera.
+
+```bash
+cd mobile
+npm install
+npx expo start        # scan the QR code with Expo Go (iOS / Android)
+```
+
+## Screens
+
+| Tab | What it does |
+| --- | --- |
+| **Tonight** | A one-line summary of the night, sunset / true darkness / Moon / dark-sky score, a countdown to the next visible pass, "Best tonight" (planets with their time windows, the Moon, bright satellite passes, meteor showers, conjunctions), what's overhead now, and the next calendar events. |
+| **Sky** | A Stellarium-style planetarium (Skia): about 5,000 Hipparcos stars in true colour, constellation lines and names, the Milky Way, Messier objects, the Sun, Moon (with phase) and planets, and live satellites and aircraft. Drag to look, pinch to zoom, tap anything to identify it, scrub time ±, or use phone-pointing mode. |
+| **Look** (centre button) | Camera AR. The same sky (stars, constellations, planets) projected onto the camera image, a compass tape, a reticle on your target, an arrow for its direction of travel, "turn right 42°, tilt up 18°" pointers, and "appears here" with a countdown for things that haven't risen yet. Works for satellites, aircraft, planets and stars. |
+| **Map** | Flightradar-style live map: Apple Maps (iOS) / Google Maps (Android), Minimal, Satellite and Hybrid styles. Aircraft rotate with their heading; the selected aircraft shows its flown trail coloured by altitude and its projected path. Satellites show their ground track. |
+| **Almanac** | **Planets**: next good view for each, or when it returns if it's too close to the Sun. **Stars**: tonight's visibility and the best month for each bright star and constellation. **Satellites**: 24 h of passes. **Events**: Moon phases, conjunctions, oppositions, elongations, eclipses (with visibility from your location), solstices and equinoxes, and meteor showers (rated for moonlight). |
+
+Detail pages: aircraft (operator, type, registration, squawk, vertical rate, best-effort route), satellites (orbit, lighting, next pass), planets, stars and constellations (each with a Stellarium-style **altitude-through-the-night chart**), passes and events (with reminders).
+
+## Design
+
+Warm graphite (night) and paper (day) neutrals with one clay accent. Type is Instrument Serif for display, Geist for UI and Geist Mono for data. Hairline lists instead of glowing cards. There is a **red night-vision mode** that keeps your eyes dark-adapted. The logo is a pass rising over the horizon: solid where it has been, a clay point where it is now, and dashes where it is going. The launch animation traces that pass up from the native splash's horizon line.
+
+## How "visible" is decided
+
+- **Satellites**: SGP4 from CelesTrak elements on the device. Visible = above your minimum elevation, in sunlight (Earth-shadow test), and the Sun more than 6° below your horizon.
+- **Planets / Moon**: astronomy-engine (~1′ accuracy). A window is when the body is at least 8° up with the Sun below a body-specific limit (−3° for Venus up to −18° for Neptune).
+- **Stars / constellations**: Hipparcos positions precessed to today. "Best month" is when the object crosses your meridian at local midnight.
+- **Aircraft**: live ADS-B (adsb.fi, with adsb.lol as backup), dead-reckoned between 10 s polls. "Clearly visible" = above 8° and within about 45 km.
+
+## Checks
+
+```bash
+npx tsx __tests__/verify.ts   # satellites vs skyfield, AR projection, aircraft dead-reckoning
+npx tsx __tests__/astro.ts    # star transform vs astronomy-engine, Sun in two libraries, timings
+npx tsc --noEmit
+```
+
+Data is rebuilt with `node scripts/build-data.mjs` (stars, constellations, Milky Way, Messier, coastlines and borders) and the icons with `node scripts/build-brand.mjs`.
+
+## Limits
+
+- **Not yet run on a physical phone.** Everything was checked in a browser at phone size (drag-to-look instead of sensors). Compass behaviour with the phone held upright, the motion sign convention, the native map and camera need a device check. If markers look rotated, use the compass buttons, or **Align with the Sun** during the day.
+- The free ADS-B feeds send no CORS headers, so aircraft only appear on iOS/Android (or on web through your own relay via `EXPO_PUBLIC_ADSB_PROXY`). Routes come from a community database and may be missing or wrong.
+- The Skia planetarium on web loads CanvasKit from `public/canvaskit.wasm` (~7 MB) on first use.
+- `react-native-maps` works in Expo Go; production Android builds need a Google Maps API key.

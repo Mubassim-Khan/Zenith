@@ -1,0 +1,176 @@
+import { useLocalSearchParams } from 'expo-router';
+import React, { useMemo } from 'react';
+import { Text, View } from 'react-native';
+import { AltitudeChart } from '@/components/AltitudeChart';
+import { BodyDot, EventItem, Glyph, openAR, openBody } from '@/components/kit';
+import { BackBar, Button, Empty, Item, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
+import { useAstro } from '@/hooks/astro';
+import { useTracker } from '@/hooks/tracker';
+import {
+  altitudeSeriesBody, altitudeSeriesFixed, bodyMeta, brightnessWord, constellationById, fixedObjectVisibility,
+  riseTransitSet, starByHip, starsIn, type BodyId,
+} from '@/lib/astro';
+import { describeWindow } from '@/lib/describe';
+import { fmtClock, fmtDay } from '@/lib/format';
+import { cardinal } from '@/lib/geo';
+import { useSettings } from '@/store/settings';
+import { F, space, useTheme } from '@/theme';
+
+export default function BodyDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  if (id?.startsWith('star-')) return <StarDetail hip={Number(id.slice(5))} />;
+  if (id?.startsWith('con-')) return <ConstellationDetail id={id.slice(4)} />;
+  return <SolarDetail id={id as BodyId} />;
+}
+
+const dayTag = (d: Date) => (d.toDateString() !== new Date().toDateString() ? ' +1d' : '');
+
+function chartRange(night: { sunset: Date | null; sunrise: Date | null }) {
+  const a = night.sunset ?? new Date(), b = night.sunrise ?? new Date(a.getTime() + 12 * 3600e3);
+  return [new Date(a.getTime() - 3600e3), new Date(b.getTime() + 3600e3)] as const;
+}
+
+function SolarDetail({ id }: { id: BodyId }) {
+  const t = useTracker();
+  const a = useAstro();
+  const s = useSettings();
+  const { c, mode } = useTheme();
+  const meta = bodyMeta(id);
+  const live = a.bodies.find((b) => b.id === id);
+  const series = useMemo(() => (t.observer && a.night ? altitudeSeriesBody(id, t.observer, ...chartRange(a.night)) : []), [id, t.observer, a.night]);
+  const rts = useMemo(() => (t.observer ? riseTransitSet(id, t.observer, new Date(t.now - 6 * 3600e3)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, t.observer, Math.floor(t.now / 600000)]);
+  if (!meta) return <Screen><BackBar /><Empty icon="help-circle-outline" title="Unknown object" body="Go back and pick something else." /></Screen>;
+  const windows = a.windows[id] ?? [];
+  const ret = a.returns[id];
+  const events = a.calendar.filter((e) => e.bodies.includes(id)).slice(0, 5);
+  const color = mode === 'red' ? c.text : meta.color;
+  const kicker = id === 'sun' ? 'Star' : id === 'moon' ? 'Moon' : 'Planet';
+  const distance = live ? (live.distKm > 5e6 ? `${(live.distKm / 149597870.7).toFixed(2)} AU` : `${Math.round(live.distKm).toLocaleString()} km`) : '—';
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <BackBar title="Back" />
+      <Screen padTop={false}>
+        <View style={{ gap: 8 }}>
+          <Row gap={10}><BodyDot id={id} size={26} /><Tag label={`${kicker}${live ? ` · in ${live.constellation}` : ''}`} /></Row>
+          <T v="display">{meta.name}</T>
+          <T v="body">{meta.blurb}</T>
+        </View>
+
+        {live ? (
+          <StatGrid items={[
+            { label: 'Altitude', value: `${live.alt.toFixed(1)}°`, color: live.alt > 0 ? c.good : c.text3 },
+            { label: 'Direction', value: `${cardinal(live.az)} ${Math.round(live.az)}°` },
+            { label: 'Magnitude', value: live.mag.toFixed(1), unit: brightnessWord(live.mag) },
+            { label: id === 'sun' ? 'Distance' : 'Illuminated', value: id === 'sun' ? distance : `${Math.round(live.illum * 100)}%` },
+            { label: 'Rises', value: rts?.rise ? fmtClock(rts.rise, s.hour12) + dayTag(rts.rise) : '—' },
+            { label: 'Sets', value: rts?.set ? fmtClock(rts.set, s.hour12) + dayTag(rts.set) : '—' },
+            { label: 'Highest', value: rts?.transit ? `${Math.round(rts.transitAlt)}° ${fmtClock(rts.transit, s.hour12)}${dayTag(rts.transit)}` : '—' },
+            { label: 'Distance', value: distance },
+          ]} />
+        ) : null}
+
+        {a.night && series.length ? (
+          <View style={{ gap: space.sm }}>
+            <T v="label">Height above your horizon tonight</T>
+            <AltitudeChart samples={series} night={a.night} color={color} hour12={s.hour12} now={t.now} />
+            <T v="small">Shaded bands are twilight → full darkness. The dashed line is the 10° “clear view” height.</T>
+          </View>
+        ) : null}
+
+        {id !== 'sun' ? (
+          windows.length ? (
+            <Section label="Next good views">
+              {windows.slice(0, 8).map((w) => (
+                <Item key={w.start.getTime()} title={fmtDay(w.start.getTime())} sub={describeWindow(w, s.hour12)} trailing={<T v="mono" style={{ fontSize: 12 }}>{w.mag.toFixed(1)}m</T>} />
+              ))}
+            </Section>
+          ) : (
+            <Section label="When can I see it?">
+              <Item title={ret?.window ? `Back on ${fmtDay(ret.window.start.getTime())}` : 'Not soon'} sub={ret ? `${ret.reason}${ret.window ? ` ${describeWindow(ret.window, s.hour12)}.` : ''}` : 'Calculating…'} />
+            </Section>
+          )
+        ) : <Card warn>Never look at the Sun directly or through binoculars or a camera. Use certified solar filters only.</Card>}
+
+        {events.length ? <Section label="Coming events">{events.map((e) => <EventItem key={e.id} e={e} hour12={s.hour12} />)}</Section> : null}
+
+        {id !== 'sun' ? <Button title="Find it with the camera" icon="scan" onPress={() => openAR(`body-${id}`)} /> : null}
+      </Screen>
+    </View>
+  );
+}
+
+function Card({ children, warn }: { children: React.ReactNode; warn?: boolean }) {
+  const { c } = useTheme();
+  return <View style={{ borderWidth: 1, borderColor: warn ? c.warn : c.line, borderRadius: 12, padding: 14 }}><Text style={{ fontFamily: F.sans, fontSize: 14, color: warn ? c.warn : c.text2 }}>{children}</Text></View>;
+}
+
+function StarDetail({ hip }: { hip: number }) {
+  const t = useTracker();
+  const a = useAstro();
+  const s = useSettings();
+  const { c, mode } = useTheme();
+  const star = starByHip(hip);
+  const v = useMemo(() => (star && t.observer && a.night ? fixedObjectVisibility(star.ra, star.dec, t.observer, a.night) : null), [star, t.observer, a.night]);
+  const series = useMemo(() => (star && t.observer && a.night ? altitudeSeriesFixed(star.ra, star.dec, t.observer, ...chartRange(a.night)) : []), [star, t.observer, a.night]);
+  if (!star) return <Screen><BackBar /><Empty icon="star-outline" title="Star not found" body="It may be fainter than the catalogue limit." /></Screen>;
+  const con = star.con ? constellationById(star.con) : undefined;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <BackBar />
+      <Screen padTop={false}>
+        <View style={{ gap: 8 }}>
+          <Tag label={`Star${con ? ` · ${con.name}` : ''}${star.bayer ? ` · ${star.bayer}` : ''}`} />
+          <T v="display">{star.name ?? `HIP ${star.hip}`}</T>
+          <T v="body">Magnitude {star.mag.toFixed(2)}, {brightnessWord(star.mag)} to the naked eye. Colour index {star.bv.toFixed(2)} ({star.bv < 0.3 ? 'blue-white' : star.bv < 0.8 ? 'white-yellow' : star.bv < 1.3 ? 'orange' : 'red'}).</T>
+        </View>
+        {v ? (
+          <StatGrid items={[
+            { label: 'Tonight', value: v.status === 'never' ? 'Never rises' : v.visibleFrom ? `${fmtClock(v.visibleFrom, s.hour12)}–${fmtClock(v.visibleTo!, s.hour12)}` : v.status === 'circumpolar' ? 'All night' : 'Not dark-sky', color: v.visibleFrom ? c.good : c.text3 },
+            { label: 'Best month', value: v.bestMonth },
+            { label: 'Highest', value: `${Math.round(v.transitAlt)}° ${cardinal(v.transitAz)}` },
+            { label: 'At', value: v.transit ? fmtClock(v.transit, s.hour12) : '—' },
+            { label: 'Rises', value: v.rise ? fmtClock(v.rise, s.hour12) : v.status === 'circumpolar' ? 'never sets' : '—' },
+            { label: 'Sets', value: v.set ? fmtClock(v.set, s.hour12) : '—' },
+          ]} />
+        ) : null}
+        {a.night && series.length ? <View style={{ gap: space.sm }}><T v="label">Height above your horizon tonight</T><AltitudeChart samples={series} night={a.night} color={mode === 'red' ? c.text : c.star} hour12={s.hour12} now={t.now} minAlt={15} /></View> : null}
+        <T v="small">A star is best when it crosses your meridian (due south or north) around midnight. That happens in {v?.bestMonth ?? '—'}. Each month it rises about two hours earlier.</T>
+        {con ? <Button title={`Open ${con.name}`} kind="secondary" onPress={() => openBody(`con-${con.id}`)} /> : null}
+        <Button title="Find it with the camera" icon="scan" onPress={() => openAR(`star-${star.hip}`)} />
+      </Screen>
+    </View>
+  );
+}
+
+function ConstellationDetail({ id }: { id: string }) {
+  const t = useTracker();
+  const a = useAstro();
+  const s = useSettings();
+  const { c } = useTheme();
+  const k = constellationById(id);
+  const v = useMemo(() => (k && t.observer && a.night ? fixedObjectVisibility(k.ra, k.dec, t.observer, a.night) : null), [k, t.observer, a.night]);
+  const series = useMemo(() => (k && t.observer && a.night ? altitudeSeriesFixed(k.ra, k.dec, t.observer, ...chartRange(a.night)) : []), [k, t.observer, a.night]);
+  if (!k) return <Screen><BackBar /><Empty icon="star-outline" title="Not found" body="Unknown constellation." /></Screen>;
+  const stars = starsIn(id).slice(0, 8);
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <BackBar />
+      <Screen padTop={false}>
+        <View style={{ gap: 8 }}>
+          <Tag label="Constellation" />
+          <T v="display">{k.name}</T>
+          <T v="body">{v?.status === 'never' ? 'This constellation never rises from your latitude.' : `Best seen around ${v?.bestMonth}, when it is highest near midnight.${v?.status === 'tonight' || v?.status === 'circumpolar' ? ' It is up in tonight’s dark sky.' : ''}`}</T>
+        </View>
+        {a.night && series.length ? <View style={{ gap: space.sm }}><T v="label">Height of its centre tonight</T><AltitudeChart samples={series} night={a.night} color={c.accent} hour12={s.hour12} now={t.now} minAlt={15} /></View> : null}
+        {stars.length ? (
+          <Section label="Named stars">
+            {stars.map((st) => <Item key={st.hip} leading={<Glyph kind="star" />} title={st.name!} sub={`${st.bayer || ''} · magnitude ${st.mag.toFixed(1)}`} onPress={() => openBody(`star-${st.hip}`)} />)}
+          </Section>
+        ) : null}
+      </Screen>
+    </View>
+  );
+}
