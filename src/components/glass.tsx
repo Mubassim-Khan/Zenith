@@ -26,16 +26,18 @@ export function Glass({ children, style, radius = 20, strong, interactive, schem
   const c = scheme === 'dark' ? (theme.mode === 'red' ? PALETTES.red : PALETTES.night) : scheme === 'light' ? PALETTES.day : theme.c;
   const dark = scheme ? scheme === 'dark' : theme.dark;
   const wash = CAN_BLUR || LIQUID_GLASS ? c.glass : dark ? 'rgba(24,22,19,0.84)' : 'rgba(250,248,244,0.9)';
+  // every layer carries its own radius: Chrome ignores the parent's rounded clip for backdrop-filter once a transform runs
+  const fill = [StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' as const }];
   return (
     <View pointerEvents={pointerEvents} style={[{ borderRadius: radius, overflow: 'hidden' }, style]}>
       {LIQUID_GLASS ? (
-        <GlassView style={StyleSheet.absoluteFill} glassEffectStyle={strong ? 'regular' : 'clear'} colorScheme={dark ? 'dark' : 'light'} tintColor={tint} isInteractive={interactive} />
+        <GlassView style={fill} glassEffectStyle={strong ? 'regular' : 'clear'} colorScheme={dark ? 'dark' : 'light'} tintColor={tint} isInteractive={interactive} />
       ) : CAN_BLUR ? (
-        <BlurView style={StyleSheet.absoluteFill} intensity={strong ? 70 : 45} tint={dark ? 'dark' : 'light'} />
+        <BlurView style={fill} intensity={strong ? 70 : 45} tint={dark ? 'dark' : 'light'} />
       ) : null}
-      {!LIQUID_GLASS ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint ?? wash }]} /> : null}
+      {!LIQUID_GLASS ? <View pointerEvents="none" style={[fill, { backgroundColor: tint ?? wash }]} /> : null}
       {!LIQUID_GLASS ? (
-        <LinearGradient pointerEvents="none" colors={[c.glassSheen, 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[StyleSheet.absoluteFill, { bottom: '50%' }]} />
+        <LinearGradient pointerEvents="none" colors={[c.glassSheen, 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[fill, { bottom: '50%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }]} />
       ) : null}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth * 1.5, borderColor: c.glassEdge }]} />
       {children}

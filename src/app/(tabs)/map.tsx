@@ -45,9 +45,9 @@ export default function MapScreen() {
               </Text>
             </View>
             <Row gap={6}>
-              {(['minimal', 'satellite', 'hybrid'] as MapStyle[]).map((m) => (
+              {(['minimal', 'satellite', 'light'] as MapStyle[]).map((m) => (
                 <GlassIcon key={m} size={34} label={`${m} map`} active={style === m} accent={c.accent} onPress={() => { tap(); setStyle(m); }}>
-                  <Ionicons name={m === 'minimal' ? 'map-outline' : m === 'satellite' ? 'earth' : 'layers-outline'} size={15} color={style === m ? c.accent : '#EDE9E1'} />
+                  <Ionicons name={m === 'minimal' ? 'moon-outline' : m === 'satellite' ? 'earth' : 'sunny-outline'} size={15} color={style === m ? c.accent : '#EDE9E1'} />
                 </GlassIcon>
               ))}
             </Row>

@@ -1,8 +1,9 @@
 import type { Obj } from '@/hooks/tracker';
 import type { Observer } from '@/lib/geo';
 import type { Palette } from '@/theme';
+import type { MapState } from './map/mapHtml';
 
-export type MapStyle = 'minimal' | 'satellite' | 'hybrid';
+export type MapStyle = 'minimal' | 'satellite' | 'light';
 export type LatLon = { latitude: number; longitude: number };
 
 export type LiveMapProps = {
@@ -26,4 +27,16 @@ export function altColor(ft: number) {
   if (ft < 30000) return '#4C9BE8';
   if (ft < 38000) return '#8A6CE8';
   return '#D35AB8';
+}
+
+/** Props → the compact state the map page renders. */
+export function toMapState(p: LiveMapProps): MapState {
+  return {
+    style: p.style,
+    observer: p.observer ? { lat: p.observer.lat, lon: p.observer.lon } : null,
+    objects: p.objects.map((o) => ({ id: o.id, kind: o.kind, lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), track: o.track ?? null, sel: o.id === p.selectedId })),
+    history: (p.history ?? []).map((h) => ({ lat: h.latitude, lon: h.longitude, color: altColor(h.altFt ?? 0) })),
+    ahead: (p.ahead ?? []).map((a) => ({ lat: a.latitude, lon: a.longitude })),
+    colors: { accent: p.c.accent, sat: p.c.sat, plane: p.c.plane, ahead: 'rgba(237,233,225,0.55)' },
+  };
 }

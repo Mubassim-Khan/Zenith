@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glass, Squish } from '@/components/glass';
@@ -23,7 +23,6 @@ const BAR_H = 64, INSET = 6;
 // so the lens stretches toward the new tab and then settles like a droplet.
 const LEAD = { damping: 22, stiffness: 420, mass: 0.7 };
 const TRAIL = { damping: 18, stiffness: 160, mass: 0.9 };
-const SOFT = { damping: 20, stiffness: 220 };
 
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const { c } = useTheme();
@@ -49,17 +48,6 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
     prev.current = state.index;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.index, w]);
-
-  /** lean the lens part-way toward a hovered / pressed tab ("smart hover") */
-  const lean = (i: number | null) => {
-    if (!w) return;
-    const [l0, r0] = edges(state.index);
-    if (i === null || i === state.index) { L.value = withSpring(l0, SOFT); R.value = withSpring(r0, SOFT); return; }
-    const [l1, r1] = edges(i);
-    const k = 0.22;
-    if (i > state.index) { R.value = withSpring(r0 + (r1 - r0) * k, SOFT); L.value = withSpring(l0 + (l1 - l0) * k * 0.4, SOFT); }
-    else { L.value = withSpring(l0 + (l1 - l0) * k, SOFT); R.value = withSpring(r0 + (r1 - r0) * k * 0.4, SOFT); }
-  };
 
   const lensStyle = useAnimatedStyle(() => ({ left: L.value, width: Math.max(0, R.value - L.value), transform: [{ scaleY: squash.value }] }));
 
@@ -87,14 +75,13 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
             );
           }
           return (
-            <Pressable key={route.key} style={styles.item}
-              onHoverIn={() => lean(i)} onHoverOut={() => lean(null)}
-              onPressIn={() => { lean(i); if (focused) squash.value = withSequence(withSpring(0.9, { damping: 30, stiffness: 600 }), withSpring(1, { damping: 9, stiffness: 240 })); }}
-              onPressOut={() => { if (focused) lean(null); }}
+            // The lens only moves when the tab actually changes (on click/tap); hover just lifts the icon itself.
+            <Squish key={route.key} style={styles.item} scaleTo={0.9}
+              onPressIn={() => { if (focused) squash.value = withSequence(withSpring(0.9, { damping: 30, stiffness: 600 }), withSpring(1, { damping: 9, stiffness: 240 })); }}
               onPress={() => { tap(); if (!focused) navigateToTab(route.key); }}>
               <Ionicons name={focused ? m.on : m.off} size={21} color={focused ? c.text : c.text3} />
               <Text style={{ fontFamily: focused ? F.sansSemi : F.sansMedium, fontSize: 10.5, color: focused ? c.text : c.text3 }}>{m.label}</Text>
-            </Pressable>
+            </Squish>
           );
         })}
       </Glass>

@@ -3,7 +3,7 @@ import * as sat from 'satellite.js';
 import { readFileSync } from 'node:fs';
 import { predictPasses, periodMinutes, type SatDef } from '../src/lib/orbit';
 
-const txt = readFileSync(new URL('../../visual.tle', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean);
+const txt = readFileSync(new URL('../python/visual.tle', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean);
 const sats: SatDef[] = [];
 for (let i = 0; i + 2 < txt.length; i += 3) {
   const rec = sat.twoline2satrec(txt[i + 1], txt[i + 2]);
