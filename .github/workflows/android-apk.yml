@@ -22,14 +22,16 @@ on:
 permissions:
   contents: write
 
+# Queue, never cancel: a second push used to kill the build in progress ("The operation was canceled") and its release with it.
+# With this, a running build always finishes and at most one newer run waits behind it.
 concurrency:
   group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75 # the first build has no caches and compiles React Native's native code from scratch
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +66,7 @@ jobs:
             -PreactNativeArchitectures="$ABIS" \
             -Pandroid.enableMinifyInReleaseBuilds="$MINIFY" \
             -Pandroid.enableShrinkResourcesInReleaseBuilds="$MINIFY" \
+            --parallel --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
             --no-daemon --stacktrace
 
       - name: Name the APK
