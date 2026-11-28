@@ -12,15 +12,24 @@ export function LiveMap(props: LiveMapProps) {
   const ref = useRef<{ injectJavaScript: (js: string) => void } | null>(null);
   const ready = useRef(false);
   const html = useMemo(() => mapHtml('#0B0B0A'), []);
-  const json = JSON.stringify(toMapState(props));
-  const push = () => ref.current?.injectJavaScript(`window.update && window.update(${json}); true;`);
+  const sent = useRef<Record<string, string>>({});
+  // Only the parts of the state that changed cross the bridge: the object positions tick every second, but the
+  // basemap choice, trail and colours almost never do.
+  const state = toMapState(props);
+  const parts = Object.fromEntries((Object.keys(state) as (keyof typeof state)[]).map((k) => [k, JSON.stringify(state[k])]));
+  const stamp = Object.values(parts).join('|');
+  const push = (all = false) => {
+    const diff: string[] = [];
+    for (const k of Object.keys(parts)) if (all || sent.current[k] !== parts[k]) { diff.push(`${JSON.stringify(k)}:${parts[k]}`); sent.current[k] = parts[k]; }
+    if (diff.length) ref.current?.injectJavaScript(`window.update && window.update({${diff.join(',')}}); true;`);
+  };
 
-  useEffect(() => { if (ready.current) push(); }, [json]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ready.current) push(); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMessage = (e: WebViewMessageEvent) => {
     try {
       const m = JSON.parse(e.nativeEvent.data);
-      if (m.type === 'ready') { ready.current = true; push(); }
+      if (m.type === 'ready') { ready.current = true; push(true); }
       else if (m.type === 'select') props.onSelect(m.id);
       else if (m.type === 'clear') props.onSelect(null);
     } catch { /* ignore */ }

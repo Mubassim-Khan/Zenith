@@ -79,6 +79,8 @@ export type Scene = {
   mw: Vec[][][];
   messier: { id: string; name: string; type: string; mag: number; v: Vec; alt: number; az: number }[];
   bodies: (BodyPos & { v: Vec })[];
+  /** equatorial (RA/Dec) grid polylines */
+  eq: Vec[][];
   lst: number;
 };
 
@@ -97,10 +99,16 @@ export function buildScene(date: Date, o: Observer, bodies: BodyPos[]): Scene {
   });
   const mw = MILKY_WAY.map((level) => level.map((ring) => ring.map(([ra, dec]) => conv(ra, dec).v)));
   const messier = MESSIER.map((m) => { const h = conv(m.ra, m.dec); return { ...m, v: h.v, alt: h.alt, az: h.az }; });
-  return { stars, consts, mw, messier, bodies: bodies.map((b) => ({ ...b, v: enu(b.az, b.alt) })), lst };
+  const eq: Vec[][] = [];
+  for (const dec of [-60, -30, 0, 30, 60]) { const line: Vec[] = []; for (let ra = 0; ra <= 360; ra += 6) line.push(conv(ra, dec).v); eq.push(line); }
+  for (let ra = 0; ra < 360; ra += 30) { const line: Vec[] = []; for (let dec = -84; dec <= 84; dec += 6) line.push(conv(ra, dec).v); eq.push(line); }
+  return { stars, consts, mw, messier, bodies: bodies.map((b) => ({ ...b, v: enu(b.az, b.alt) })), eq, lst };
 }
 
 /** Faintest magnitude worth drawing: depends on sky brightness and zoom. */
+/** Faintest naked-eye star by Bortle sky class (1 = pristine dark sky ... 9 = inner city). */
+export const BORTLE_LIMIT = [99, 7.6, 7.1, 6.6, 6.2, 5.6, 5.1, 4.6, 4.1, 3.6];
+
 export function limitingMag(sunAlt: number, fov: number) {
   const zoomBoost = Math.max(0, Math.log2(90 / Math.max(5, fov))) * 0.8;
   if (sunAlt > 0) return -1.5; // daytime: only the brightest few

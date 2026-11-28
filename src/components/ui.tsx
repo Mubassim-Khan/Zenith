@@ -5,6 +5,7 @@ import React from 'react';
 import {
   ActivityIndicator, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextProps, TextStyle, View, ViewStyle,
 } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glass, Squish } from './glass';
 import { alpha, F, radius, space, useTheme } from '@/theme';
@@ -184,16 +185,28 @@ export function Chip({ label, active, onPress, icon }: { label: string; active?:
 /** Underlined tabs (editorial). */
 export function Tabs<V extends string>({ value, options, onChange }: { value: V; options: { value: V; label: string }[]; onChange: (v: V) => void }) {
   const { c } = useTheme();
+  const [lay, setLay] = React.useState<Record<string, { x: number; w: number }>>({});
+  const x = useSharedValue(0), w = useSharedValue(0), seen = React.useRef(false);
+  const cur = lay[value];
+  React.useEffect(() => {
+    if (!cur) return;
+    if (!seen.current) { x.value = cur.x; w.value = cur.w; seen.current = true; return; }
+    x.value = withTiming(cur.x, { duration: 220, easing: Easing.out(Easing.cubic) });
+    w.value = withTiming(cur.w, { duration: 220, easing: Easing.out(Easing.cubic) });
+  }, [cur?.x, cur?.w]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bar = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }], width: w.value }));
   return (
     <View style={{ flexDirection: 'row', gap: space.xl, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <Pressable key={o.value} onPress={() => { tap(); onChange(o.value); }} style={{ paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: on ? c.accent : 'transparent', marginBottom: -StyleSheet.hairlineWidth }}>
+          <Pressable key={o.value} onPress={() => { if (!on) tap(); onChange(o.value); }} style={{ paddingVertical: 10 }}
+            onLayout={(e) => { const { x: lx, width } = e.nativeEvent.layout; setLay((p) => (p[o.value]?.x === lx && p[o.value]?.w === width ? p : { ...p, [o.value]: { x: lx, w: width } })); }}>
             <Text style={{ fontFamily: on ? F.sansSemi : F.sans, fontSize: 14.5, color: on ? c.text : c.text3 }}>{o.label}</Text>
           </Pressable>
         );
       })}
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, bottom: -StyleSheet.hairlineWidth, height: 2, borderRadius: 1, backgroundColor: c.accent }, bar]} />
     </View>
   );
 }

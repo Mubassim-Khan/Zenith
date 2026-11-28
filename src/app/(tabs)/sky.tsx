@@ -15,10 +15,10 @@ import { useTracker, type Obj } from '@/hooks/tracker';
 import { useTrail } from '@/hooks/useTrail';
 import { bodyPositions, brightnessWord, CONSTELLATIONS, STARS } from '@/lib/astro';
 import { fmtClock, fmtDist } from '@/lib/format';
-import { cardinal, clamp, wrap360 } from '@/lib/geo';
+import { cardinal, clamp, wrap180, wrap360 } from '@/lib/geo';
 import { makeCtx, satLook } from '@/lib/orbit';
 import { buildScene, enu, makeProjector, type View as SkyView } from '@/lib/skyProject';
-import { setSettings, useSettings } from '@/store/settings';
+import { getSettings, setSettings, useSettings, type SkyOptions } from '@/store/settings';
 import { alpha, F, radius, space, useTheme } from '@/theme';
 
 type Pick =
@@ -45,12 +45,15 @@ export default function Sky() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const H = height; // canvas fills the screen; UI floats on top
-  const [view, setView] = useState({ az: 180, alt: 35, fov: 100 });
+  const [view, setView] = useState({ az: 180, alt: 55, fov: 100 });
   const [offset, setOffset] = useState(0); // time travel, minutes
   const [pick, setPick] = useState<Pick | null>(null);
   const [showLayers, setShowLayers] = useState(false);
   const [gyro, setGyro] = useState(false);
   const o = useOrientation(gyro, s.compassOffset);
+  // read the latest settings at tap time, not this render's copy: two quick taps would otherwise overwrite each other
+  const setSky = (patch: Partial<SkyOptions>) => setSettings({ sky: { ...getSettings().sky, ...patch } });
+  const flipLayer = (k: keyof ReturnType<typeof useSettings>['layers']) => { const l = getSettings().layers; setSettings({ layers: { ...l, [k]: !l[k] } }); };
 
   // live clock + time travel
   const when = useMemo(() => new Date(t.now + offset * 60e3), [t.now, offset]);
@@ -73,24 +76,69 @@ export default function Sky() {
     return out;
   }, [live, t.objects, t.observer, when, t.satDefs]);
 
-  // phone-pointing mode drives the view from the sensors
-  useEffect(() => { if (gyro && o.mode === 'sensors') setView((v) => ({ ...v, az: o.heading, alt: clamp(o.pitch, -10, 85) })); }, [gyro, o.heading, o.pitch, o.mode]);
+  // The view lives in a ref and is flushed to React at most once per frame, so a burst of touch events costs one render.
+  const viewRef = useRef(view);
+  const rafRef = useRef<number | null>(null);
+  const commit = useCallback((v: typeof view) => {
+    viewRef.current = v;
+    if (rafRef.current == null) rafRef.current = requestAnimationFrame(() => { rafRef.current = null; setView(viewRef.current); });
+  }, []);
+  useEffect(() => () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); }, []);
+
+  // 'moving' = a finger is dragging/pinching: the canvas draws a lighter frame, then a full one when it settles
+  const [moving, setMoving] = useState(false);
+  const movingRef = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bumpMoving = useCallback(() => {
+    if (!movingRef.current) { movingRef.current = true; setMoving(true); }
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => { movingRef.current = false; setMoving(false); }, 140);
+  }, []);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
+
+  // Phone-pointing mode. Sensor readings jitter by a degree or two, which at ~6 px/° reads as shaking. So the sensors only set
+  // a target, and the view eases towards it every frame: tiny differences are damped almost completely, real turns follow fast.
+  const target = useRef({ az: 180, alt: 55 });
+  useEffect(() => { if (gyro && o.mode === 'sensors') target.current = { az: o.heading, alt: clamp(o.pitch, -90, 90) }; }, [gyro, o.heading, o.pitch, o.mode]);
+  useEffect(() => {
+    if (!gyro || o.mode !== 'sensors') return;
+    let id = 0;
+    const step = () => {
+      const v = viewRef.current, t = target.current;
+      const da = wrap180(t.az - v.az), db = t.alt - v.alt, d = Math.hypot(da, db);
+      // dead zone + gentle gain: hand tremor (under ~0.3 degrees of error) is ignored entirely, real turns catch up smoothly
+      if (d > 0.3) {
+        const k = d > 30 ? 1 : clamp((d - 0.2) / 12, 0.03, 0.4);
+        commit({ ...v, az: wrap360(v.az + da * k), alt: v.alt + db * k });
+      }
+      id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [gyro, o.mode, commit]);
+  // a wide-ish field (80°) keeps the view calm: at the camera's own ~63° every degree of hand movement is 25% bigger on screen
+  const toggleGyro = () => {
+    tap();
+    if (!gyro) commit({ ...viewRef.current, fov: 80 });
+    setGyro(!gyro);
+  };
 
   const skyView: SkyView = { az: view.az, alt: view.alt, fov: view.fov, w: width, h: H, proj: 'stereo' };
   const selectedId = pick?.kind === 'obj' ? pick.o.id : null;
   const trail = useTrail(pick?.kind === 'obj' ? objects.find((x) => x.id === pick.o.id) : undefined, 900);
 
   // ---- gestures
-  const viewRef = useRef(view); viewRef.current = view;
   const onPan = useCallback((dx: number, dy: number) => {
     if (gyro) return;
     const v = viewRef.current, k = v.fov / width;
-    setView({ ...v, az: wrap360(v.az - dx * k), alt: clamp(v.alt + dy * k, -10, 88) });
-  }, [gyro, width]);
+    bumpMoving();
+    commit({ ...v, az: wrap360(v.az - dx * k), alt: clamp(v.alt + dy * k, -20, 88) });
+  }, [gyro, width, commit, bumpMoving]);
   const onPinch = useCallback((scale: number) => {
     const v = viewRef.current;
-    setView({ ...v, fov: clamp(v.fov / scale, 8, 150) });
-  }, []);
+    bumpMoving();
+    commit({ ...v, fov: clamp(v.fov / scale, 8, 150) });
+  }, [commit, bumpMoving]);
   const onTap = useCallback((x: number, y: number) => {
     if (!scene) return;
     const pr = makeProjector({ ...skyView, ...viewRef.current });
@@ -114,6 +162,12 @@ export default function Sky() {
   const tapG = useTapGesture({ runOnJS: true, maxDuration: 300, maxDistance: 8, onActivate: (e) => onTap(e.x, e.y) });
   const gesture = useSimultaneousGestures(pan, pinch, tapG);
 
+  const counts = useMemo(() => {
+    let sats = 0, planes = 0;
+    for (const x of objects) if (x.el > 0) { if (x.kind === 'sat') sats++; else planes++; }
+    return { sats, planes };
+  }, [objects]);
+
   const centreConst = useMemo(() => {
     if (!scene) return null;
     let best: { d: number; name: string } | null = null;
@@ -133,7 +187,7 @@ export default function Sky() {
     <View style={[styles.fill, { backgroundColor: c.skyTop }]}>
       <GestureDetector gesture={gesture}>
         <View style={{ width, height: H }}>
-          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} c={c} mode={mode} trail={trail.sky} />
+          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving} />
         </View>
       </GestureDetector>
 
@@ -145,7 +199,7 @@ export default function Sky() {
             <Text style={[styles.sub, { color: 'rgba(237,233,225,0.6)' }]}>{cardinal(view.az)} {Math.round(view.az)}° · {Math.round(view.alt)}° up · {Math.round(view.fov)}° field</Text>
           </View>
           <Row gap={8}>
-            <GlassIcon label="Point your phone" active={gyro} accent={c.accent} onPress={() => { tap(); setGyro((g) => !g); }}>
+            <GlassIcon label="Point your phone" active={gyro} accent={c.accent} onPress={toggleGyro}>
               <Ionicons name={gyro ? 'phone-portrait' : 'phone-portrait-outline'} size={18} color={gyro ? c.accent : '#EDE9E1'} />
             </GlassIcon>
             <GlassIcon label="All layers" active={showLayers} accent={c.accent} onPress={() => { tap(); setShowLayers((v) => !v); }}>
@@ -154,24 +208,36 @@ export default function Sky() {
           </Row>
         </Row>
         <View style={{ marginTop: 12 }}>
-          <ViewFilter red={mode === 'red'} counts={{ sats: objects.filter((x) => x.kind === 'sat' && x.el > 0).length, planes: objects.filter((x) => x.kind === 'air' && x.el > 0).length }} />
+          <ViewFilter red={mode === 'red'} counts={counts} />
         </View>
         {gyro && o.mode === 'touch' ? <Text style={[styles.sub, { color: c.warn, paddingHorizontal: space.lg, marginTop: 6 }]}>No compass on this device. Drag to look around instead.</Text> : null}
         {showLayers ? (
-          <Glass scheme="dark" strong radius={radius.md} style={{ marginTop: 10, marginHorizontal: space.lg, padding: 12 }}>
-            <Text style={[styles.sub, { color: 'rgba(237,233,225,0.55)', marginTop: 0, marginBottom: 8 }]}>FINE-TUNE LAYERS</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {LAYERS.map((L) => {
-                const on = s.layers[L.key];
-                return (
-                  <Squish key={L.key} onPress={() => { tap(); setSettings({ layers: { ...s.layers, [L.key]: !on } }); }}
-                    style={[styles.layer, { borderColor: on ? c.accent : 'rgba(255,255,255,0.16)', backgroundColor: on ? alpha(c.accent, 0.18) : 'rgba(255,255,255,0.04)' }]}>
-                    <Ionicons name={L.icon} size={14} color={on ? c.accent : 'rgba(237,233,225,0.7)'} />
-                    <Text style={{ fontFamily: F.sansMedium, fontSize: 12.5, color: on ? '#EDE9E1' : 'rgba(237,233,225,0.7)' }}>{L.label}</Text>
-                  </Squish>
-                );
-              })}
-            </View>
+          <Glass scheme="dark" strong radius={radius.md} style={{ marginTop: 10, marginHorizontal: space.lg }}>
+            <ScrollView style={{ maxHeight: height * 0.5 }} contentContainerStyle={{ padding: 12, gap: 14 }} showsVerticalScrollIndicator={false}>
+              <Section title="OBJECTS">
+                {LAYERS.filter((L) => L.key !== 'grid').map((L) => (
+                  <Toggle key={L.key} label={L.label} icon={L.icon} on={s.layers[L.key]} accent={c.accent}
+                    onPress={() => flipLayer(L.key)} />
+                ))}
+              </Section>
+              <Section title="SKY & LANDSCAPE">
+                <Toggle label="Atmosphere" icon="partly-sunny-outline" on={s.sky.atmosphere} accent={c.accent} onPress={() => setSky({ atmosphere: !s.sky.atmosphere })} />
+                <Toggle label="Ground" icon="layers-outline" on={s.sky.ground} accent={c.accent} onPress={() => setSky({ ground: !s.sky.ground })} />
+                <Toggle label="Labels" icon="text-outline" on={s.sky.labels} accent={c.accent} onPress={() => setSky({ labels: !s.sky.labels })} />
+                <Toggle label="Compass points" icon="compass-outline" on={s.sky.cardinals} accent={c.accent} onPress={() => setSky({ cardinals: !s.sky.cardinals })} />
+              </Section>
+              <Section title="GRIDS">
+                <Toggle label="Alt-az grid" icon="grid-outline" on={s.layers.grid} accent={c.accent} onPress={() => flipLayer('grid')} />
+                <Toggle label="Equatorial grid" icon="globe-outline" on={s.sky.eqGrid} accent={c.accent} onPress={() => setSky({ eqGrid: !s.sky.eqGrid })} />
+              </Section>
+              <Section title="VISIBILITY" column>
+                <Stepper label="Star density" value={`${s.sky.starDensity > 0 ? '+' : ''}${s.sky.starDensity.toFixed(1)} mag`}
+                  onMinus={() => setSky({ starDensity: Math.max(-2, +(getSettings().sky.starDensity - 0.5).toFixed(1)) })}
+                  onPlus={() => setSky({ starDensity: Math.min(2, +(getSettings().sky.starDensity + 0.5).toFixed(1)) })} />
+                <Stepper label="Light pollution" value={s.sky.bortle === 0 ? 'Off' : `Bortle ${s.sky.bortle}`}
+                  onMinus={() => setSky({ bortle: Math.max(0, getSettings().sky.bortle - 1) })} onPlus={() => setSky({ bortle: Math.min(9, getSettings().sky.bortle + 1) })} />
+              </Section>
+            </ScrollView>
           </Glass>
         ) : null}
       </View>
@@ -191,6 +257,44 @@ export default function Sky() {
             <TimeBtn label="+1h" onPress={() => setOffset((v) => v + 60)} />
           </View>
         </Glass>
+      </View>
+    </View>
+  );
+}
+
+function Section({ title, children, column }: { title: string; children: React.ReactNode; column?: boolean }) {
+  return (
+    <View>
+      <Text style={[styles.sub, { color: 'rgba(237,233,225,0.55)', marginTop: 0, marginBottom: 8 }]}>{title}</Text>
+      <View style={column ? { gap: 8 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>
+    </View>
+  );
+}
+
+function Toggle({ label, icon, on, accent, onPress }: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; on: boolean; accent: string; onPress: () => void }) {
+  return (
+    <Squish onPress={() => { tap(); onPress(); }} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={label}
+      style={[styles.layer, { borderColor: on ? accent : 'rgba(255,255,255,0.16)', backgroundColor: on ? alpha(accent, 0.18) : 'rgba(255,255,255,0.04)' }]}>
+      <Ionicons name={icon} size={14} color={on ? accent : 'rgba(237,233,225,0.7)'} />
+      <Text style={{ fontFamily: F.sansMedium, fontSize: 12.5, color: on ? '#EDE9E1' : 'rgba(237,233,225,0.7)' }}>{label}</Text>
+    </Squish>
+  );
+}
+
+function Stepper({ label, value, onMinus, onPlus }: { label: string; value: string; onMinus: () => void; onPlus: () => void }) {
+  const btn = (name: 'remove' | 'add', fn: () => void, hint: string) => (
+    <Squish onPress={() => { tap(); fn(); }} accessibilityLabel={`${label} ${hint}`} hitSlop={6} scaleTo={0.88}
+      style={{ width: 34, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)' }}>
+      <Ionicons name={name} size={16} color="#EDE9E1" />
+    </Squish>
+  );
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Text style={{ fontFamily: F.sansMedium, fontSize: 13, color: 'rgba(237,233,225,0.85)' }}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {btn('remove', onMinus, 'less')}
+        <Text style={{ fontFamily: F.mono, fontSize: 12.5, color: '#EDE9E1', minWidth: 74, textAlign: 'center' }}>{value}</Text>
+        {btn('add', onPlus, 'more')}
       </View>
     </View>
   );

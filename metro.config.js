@@ -13,4 +13,33 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return upstream ? upstream(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
 };
 
+// Browsers can't read the ADS-B feeds directly (no CORS headers), so the dev server relays them for the web build:
+// GET /__adsb?lat=..&lon=..&nm=..  ->  adsb.fi, falling back to adsb.lol. Native builds call the feeds directly.
+const FEEDS = [
+  (la, lo, nm) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/${nm}`,
+  (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`,
+];
+const prevEnhance = config.server && config.server.enhanceMiddleware;
+config.server = {
+  ...config.server,
+  enhanceMiddleware: (middleware, server) => {
+    const base = prevEnhance ? prevEnhance(middleware, server) : middleware;
+    return async (req, res, next) => {
+      if (!req.url || !req.url.startsWith('/__adsb')) return base(req, res, next);
+      const q = new URL(req.url, 'http://localhost').searchParams;
+      const [la, lo, nm] = ['lat', 'lon', 'nm'].map((k) => Number(q.get(k)));
+      if (![la, lo, nm].every(Number.isFinite) || Math.abs(la) > 90 || Math.abs(lo) > 180 || nm <= 0 || nm > 250) { res.statusCode = 400; return res.end('bad query'); }
+      for (const f of FEEDS) {
+        try {
+          const r = await fetch(f(la.toFixed(3), lo.toFixed(3), Math.round(nm)), { signal: AbortSignal.timeout(8000) });
+          if (!r.ok) continue;
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(await r.text());
+        } catch { /* try the next feed */ }
+      }
+      res.statusCode = 502; res.end('aircraft feeds unavailable');
+    };
+  },
+};
+
 module.exports = config;

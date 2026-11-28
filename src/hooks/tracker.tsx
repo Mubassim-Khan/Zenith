@@ -23,6 +23,8 @@ export type Obj = {
   lon: number;
   sunlit?: boolean;
   track?: number | null;
+  /** sky position 5 s from now (aircraft only): lets the sky draw the icon pointing the way it is moving */
+  next?: { az: number; el: number };
   vrFpm?: number;
   type?: string;
   reg?: string;
@@ -57,7 +59,10 @@ type TrackerState = {
   planeStatus: 'off' | 'loading' | 'ok' | 'error';
   planeError: string | null;
   planeFetchedAt: number;
+  planeSource: string;
   planeCount: number;
+  /** true once the first screen has its data: location, orbital elements, first aircraft reply, pass predictions */
+  bootReady: boolean;
   events: UpcomingEvent[];
   satDefs: Map<number, SatDef>;
   rawPlanes: Map<string, RawPlane>;
@@ -86,13 +91,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [epochAgeH, setEpochAgeH] = useState(0);
   const [passes, setPasses] = useState<Pass[]>([]);
   const [passProgress, setPassProgress] = useState(0);
-  const [feed, setFeed] = useState<{ planes: RawPlane[]; at: number }>({ planes: [], at: 0 });
+  const [feed, setFeed] = useState<{ planes: RawPlane[]; at: number; src: string }>({ planes: [], at: 0, src: '' });
   const [planeStatus, setPlaneStatus] = useState<TrackerState['planeStatus']>('loading');
   const [planeError, setPlaneError] = useState<string | null>(null);
-  const [events, setEvents] = useState<UpcomingEvent[]>([]);
   const [reload, setReload] = useState(0);
-  const tickN = useRef(0);
-  const trailsRef = useRef(new Map<string, { lat: number; lon: number; altFt: number; t: number }[]>());
+  const [trails] = useState(() => new Map<string, { lat: number; lon: number; altFt: number; t: number }[]>());
 
   useEffect(() => { hydrateSettings(); }, []);
 
@@ -126,7 +129,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   // ---- clock
   useEffect(() => {
-    const id = setInterval(() => { tickN.current++; setNow(Date.now()); }, 1000);
+    // no ticking (and so no re-rendering of every screen) while the app is in the background
+    const id = setInterval(() => { if (AppState.currentState !== 'background') setNow(Date.now()); }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -188,12 +192,13 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     let dead = false;
     const pull = async () => {
       const o = obsRef.current;
-      if (!o || dead || AppState.currentState !== 'active') return;
+      // only skip while truly backgrounded: `currentState` can be null/'unknown' right after launch on Android
+      if (!o || dead || AppState.currentState === 'background') return;
       try {
         const f = await fetchPlanes(o, settings.planeRadiusNm);
         if (dead) return;
         // remember each aircraft's track so maps can draw where it has been
-        const tr = trailsRef.current;
+        const tr = trails;
         const seen = new Set<string>();
         for (const p of f.planes) {
           if (p.lat == null || p.lon == null) continue;
@@ -205,7 +210,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
           tr.set(p.hex, arr);
         }
         for (const k of [...tr.keys()]) if (!seen.has(k) && (tr.get(k)!.at(-1)!.t < f.fetchedAt - 5 * 60e3)) tr.delete(k);
-        setFeed({ planes: f.planes, at: f.fetchedAt });
+        setFeed({ planes: f.planes, at: f.fetchedAt, src: f.source });
         setPlaneStatus('ok'); setPlaneError(null);
       } catch (e: any) {
         if (!dead) { setPlaneStatus('error'); setPlaneError(e?.message ?? 'Aircraft feed unavailable'); }
@@ -213,7 +218,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     };
     pull();
     const id = setInterval(pull, 10000);
-    return () => { dead = true; clearInterval(id); };
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') pull(); });
+    return () => { dead = true; clearInterval(id); sub.remove(); };
   }, [settings.planesOn, settings.planeRadiusNm, obsKey, reload]);
 
   // ---- live objects
@@ -235,10 +241,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       for (const p of feed.planes) {
         const l = planeAt(p, feed.at, now, observer);
         if (!l || l.onGround) continue;
+        const n = planeAt(p, feed.at, now + 5000, observer);
         objects.push({
           kind: 'air', id: `air-${l.id}`, name: l.call, sub: [l.type, l.reg].filter(Boolean).join(' · ') || 'Aircraft',
           az: l.az, el: l.el, rangeKm: l.rangeKm, altKm: (l.altFt * 0.0003048), speedKmh: l.gsKt * KT_TO_KMH,
-          lat: l.lat, lon: l.lon, track: l.track, vrFpm: l.vrFpm, type: l.type, reg: l.reg,
+          lat: l.lat, lon: l.lon, track: l.track, vrFpm: l.vrFpm, type: l.type, reg: l.reg, next: n ? { az: n.az, el: n.el } : undefined,
         });
       }
     }
@@ -247,11 +254,32 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const darkness: TrackerState['darkness'] = live.sun.el <= MIN_SUN_DEPRESSION ? 'night' : live.sun.el < 0 ? 'twilight' : 'day';
 
-  // ---- merged upcoming events (every ~3 s)
-  useEffect(() => {
-    if (!observer || (tickN.current % 3 !== 0 && events.length > 0)) return;
+  // ---- plane windows: computed once per feed refresh (times are absolute, so they stay valid between refreshes)
+  const planeEvents = useMemo(() => {
+    if (!observer || !settings.planesOn) return [] as UpcomingEvent[];
+    const t = feed.at || Date.now();
+    const out: UpcomingEvent[] = [];
+    for (const raw of feed.planes) {
+      const l = planeAt(raw, feed.at, t, observer);
+      if (!l || l.onGround || l.groundKm > 160) continue;
+      const ev = planeEvent(raw, feed.at, t, observer, 900);
+      if (!ev) continue;
+      out.push({
+        key: `air-${raw.hex}`, kind: 'air', id: `air-${raw.hex}`, name: l.call,
+        startT: ev.appearT, startAz: ev.appearAz, startEl: ev.appearEl,
+        peakT: ev.closestT, peakAz: ev.closestAz, peakEl: ev.closestEl,
+        endT: ev.vanishT, endAz: ev.vanishAz, visibleNow: ev.visibleNow,
+      });
+    }
+    return out;
+  }, [feed, observer, settings.planesOn]);
+
+  // ---- merged upcoming events (re-merged every ~3 s)
+  const mergeBucket = Math.floor(now / 3000);
+  const events = useMemo(() => {
+    if (!observer) return [] as UpcomingEvent[];
+    const t = Math.max(Date.now(), mergeBucket * 3000);
     const list: UpcomingEvent[] = [];
-    const t = Date.now();
     for (const p of passes) {
       if (p.setT < t) continue;
       if (p.visibility !== 'visible' && p.visibility !== 'daylight') continue;
@@ -265,31 +293,28 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         passId: p.id, visibility: p.visibility,
       });
     }
-    if (settings.planesOn) {
-      for (const raw of feed.planes) {
-        const l = planeAt(raw, feed.at, t, observer);
-        if (!l || l.onGround || l.groundKm > 160) continue;
-        const ev = planeEvent(raw, feed.at, t, observer, 900);
-        if (!ev) continue;
-        list.push({
-          key: `air-${raw.hex}`, kind: 'air', id: `air-${raw.hex}`, name: l.call,
-          startT: ev.appearT, startAz: ev.appearAz, startEl: ev.appearEl,
-          peakT: ev.closestT, peakAz: ev.closestAz, peakEl: ev.closestEl,
-          endT: ev.vanishT, endAz: ev.vanishAz, visibleNow: ev.visibleNow,
-        });
-      }
+    for (const e of planeEvents) {
+      if (e.endT < t) continue;
+      list.push({ ...e, startT: Math.max(e.startT, t), visibleNow: e.startT <= t && e.endT >= t });
     }
     list.sort((a, b) => a.startT - b.startT);
-    setEvents(list);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [now, passes, feed, observer, settings.planesOn]);
+    return list;
+  }, [mergeBucket, passes, planeEvents, observer]);
 
-  const value: TrackerState = {
+  // Used by the launch animation. Each wait is skipped when it cannot apply (no location yet chosen, aircraft off, a feed that
+  // failed), and before onboarding there is nothing to populate; the animation has its own hard 5 s limit on top of this.
+  const bootReady = !settings.onboarded
+    || (locStatus !== 'loading'
+      && satStatus !== 'loading'
+      && (!observer || !settings.planesOn || planeStatus !== 'loading')
+      && (!observer || sats.length === 0 || passProgress >= 1));
+  const refresh = useCallback(() => setReload((n) => n + 1), []);
+  const value: TrackerState = useMemo(() => ({
     now, observer, locStatus, sun: live.sun, darkness,
     satStatus, satError, epochAgeH, objects: live.objects, passes, passProgress,
-    planeStatus, planeError, planeFetchedAt: feed.at, planeCount: feed.planes.length,
-    events, satDefs, rawPlanes, trails: trailsRef.current,
-    refresh: useCallback(() => setReload((n) => n + 1), []),
-  };
+    planeStatus, planeError, planeFetchedAt: feed.at, planeSource: feed.src, planeCount: feed.planes.length, bootReady,
+    events, satDefs, rawPlanes, trails, refresh,
+  }), [now, observer, locStatus, live, darkness, satStatus, satError, epochAgeH, passes, passProgress,
+    planeStatus, planeError, feed, events, satDefs, rawPlanes, trails, refresh, bootReady]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -1,11 +1,12 @@
 import {
-  BlurStyle, Canvas, createPicture, PaintStyle, Picture, Skia, StrokeCap, TileMode, useFont, type SkCanvas, type SkFont, type SkPaint,
+  BlurStyle, Canvas, createPicture, PaintStyle, Picture, PointMode, Skia, StrokeCap, TileMode, useFont, type SkCanvas, type SkFont, type SkPaint,
 } from '@shopify/react-native-skia';
 import React, { useMemo } from 'react';
 import type { Obj } from '@/hooks/tracker';
-import { cardinal8 } from '@/lib/geo';
-import { enu, limitingMag, makeProjector, type Scene, type Vec, type View } from '@/lib/skyProject';
-import type { Settings } from '@/store/settings';
+import { cardinal8, D2R } from '@/lib/geo';
+import { PLANE_POINTS } from '@/lib/planeShape';
+import { BORTLE_LIMIT, enu, limitingMag, makeProjector, type Scene, type Vec, type View } from '@/lib/skyProject';
+import { DEFAULT_SKY, type Settings } from '@/store/settings';
 import type { Mode, Palette } from '@/theme';
 
 export type SkyCanvasProps = {
@@ -15,15 +16,21 @@ export type SkyCanvasProps = {
   objects: Obj[];
   selectedId?: string | null;
   layers: Settings['layers'];
+  /** Stellarium-style viewing options (atmosphere, ground, labels, grids, star density, light pollution) */
+  opts?: Settings['sky'];
   c: Palette;
   mode: Mode;
   /** AR overlay: no sky gradient, no ground fill */
   transparent?: boolean;
   trail?: { az: number; el: number }[];
   showLabels?: boolean;
+  /** the view is being dragged/pinched: draw a lighter frame (fewer stars, no glow or Milky Way) to keep 60 fps */
+  moving?: boolean;
 };
 
 const col = (s: string, a = 1) => { const c = Skia.Color(s); c[3] = c[3] * a; return c; };
+
+const shade = (s: string, f: number) => { const k = Skia.Color(s); k[0] *= f; k[1] *= f; k[2] *= f; k[3] = 1; return k; };
 
 function sky(sunAlt: number, c: Palette, mode: Mode): [string, string] {
   if (mode === 'red') return [c.skyTop, c.skyHorizon];
@@ -40,7 +47,7 @@ export default function SkyCanvasImpl(props: SkyCanvasProps) {
   const { view } = props;
   const picture = useMemo(() => createPicture((canvas) => draw(canvas, props, sans, mono), { width: view.w, height: view.h }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.view, props.scene, props.sunAlt, props.objects, props.selectedId, props.layers, props.mode, props.transparent, props.trail, sans, mono]);
+    [props.view, props.scene, props.sunAlt, props.objects, props.selectedId, props.layers, props.opts, props.mode, props.transparent, props.trail, props.moving, sans, mono]);
   return (
     <Canvas style={{ width: view.w, height: view.h }}>
       <Picture picture={picture} />
@@ -57,20 +64,24 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   const onScreen = (q: [number, number] | null, m = 40): q is [number, number] => !!q && q[0] > -m && q[0] < w + m && q[1] > -m && q[1] < h + m;
   const labels: { x: number; y: number; text: string; color: string; font: SkFont | null; prio: number }[] = [];
   const zoom = Math.max(1, 60 / view.fov);
+  const moving = !!P.moving;
+  const SO = P.opts ?? DEFAULT_SKY;
+  // atmosphere off = black space: behave as if the Sun were far below the horizon
+  const sunAlt = SO.atmosphere || transparent ? P.sunAlt : -30;
 
   // ---- sky background
   if (!transparent) {
-    const [top, hor] = sky(P.sunAlt, c, mode);
+    const [top, hor] = sky(sunAlt, c, mode);
     const hz = pr.p(enu(view.az, 0));
     const hy = hz ? hz[1] : h;
     const bg = paint();
     bg.setShader(Skia.Shader.MakeLinearGradient({ x: 0, y: hy - h * 1.1 }, { x: 0, y: hy }, [col(top), col(hor)], null, TileMode.Clamp));
     cv.drawRect(Skia.XYWHRect(0, 0, w, h), bg);
   }
-  const dark = P.sunAlt < -8;
+  const dark = sunAlt < -8;
 
   // ---- Milky Way
-  if (layers.milkyWay && dark) {
+  if (layers.milkyWay && dark && !moving) {
     const mwP = paint();
     mwP.setColor(col(red ? c.star : '#C8D4FF', transparent ? 0.03 : 0.045));
     for (const level of scene.mw) {
@@ -102,8 +113,19 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
     }
   }
 
+  // ---- equatorial grid (RA/Dec), drawn warmer than the alt/az grid so the two read apart
+  if (SO.eqGrid) {
+    const g = paint(); g.setStyle(PaintStyle.Stroke); g.setStrokeWidth(0.7); g.setColor(col(red ? c.star : '#D9A66A', 0.28));
+    const path = Skia.PathBuilder.Make();
+    for (const line of scene.eq) {
+      let pen = false;
+      for (const v of line) { const q = pr.p(v); if (q && onScreen(q, 400)) { pen ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]); pen = true; } else pen = false; }
+    }
+    cv.drawPath(path.build(), g);
+  }
+
   // ---- constellations
-  if (layers.constellations && P.sunAlt < -4) {
+  if (layers.constellations && sunAlt < -4) {
     const lp = paint(); lp.setStyle(PaintStyle.Stroke); lp.setStrokeWidth(transparent ? 1.1 : 0.9); lp.setStrokeCap(StrokeCap.Round);
     lp.setColor(col(red ? c.star : '#A6B9E0', transparent ? 0.45 : 0.32));
     const path = Skia.PathBuilder.Make();
@@ -124,22 +146,35 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   }
 
   // ---- stars
+  // Stars are bucketed by (colour, size, brightness) and each bucket is one drawPoints call, instead of thousands of
+  // separate drawCircle calls across the JS↔native bridge. That is the difference between ~15 ms and ~3 ms per frame.
   if (layers.stars) {
-    const lim = limitingMag(P.sunAlt, view.fov);
-    const sp = paint();
+    let lim = limitingMag(sunAlt, view.fov) + SO.starDensity;
+    if (SO.bortle > 0) lim = Math.min(lim, BORTLE_LIMIT[SO.bortle] + Math.max(0, Math.log2(90 / Math.max(5, view.fov))) * 0.8);
+    lim -= moving ? 0.7 : 0;
+    const buckets = new Map<string, { color: string; r: number; a: number; pts: { x: number; y: number }[] }>();
     const glow = paint(); glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 3.5, false));
+    const zs = Math.min(1.8, Math.sqrt(zoom));
     for (const s of scene.stars) {
       if (s.mag > lim) break; // sorted by magnitude
       if (s.alt < -0.5) continue;
       const q = pr.p(s.v);
       if (!onScreen(q, 6)) continue;
-      const r = Math.max(0.55, (lim + 0.6 - s.mag) * 0.42) * Math.min(1.8, Math.sqrt(zoom));
+      const r = Math.max(0.55, (lim + 0.6 - s.mag) * 0.42) * zs;
       const extinction = s.alt < 8 ? 0.45 + s.alt * 0.07 : 1;
       const color = red ? c.star : s.color;
-      if (s.mag < 1.6) { glow.setColor(col(color, 0.35 * extinction)); cv.drawCircle(q[0], q[1], r * 2.6, glow); }
-      sp.setColor(col(color, Math.min(1, 0.55 + (lim - s.mag) * 0.12) * extinction));
-      cv.drawCircle(q[0], q[1], r, sp);
-      if (s.name && (s.mag < 1.2 || zoom > 1.6)) labels.push({ x: q[0] + r + 4, y: q[1] + 4, text: s.name, color: red ? c.text2 : 'rgba(236,230,218,0.72)', font: sans, prio: 2 });
+      if (!moving && s.mag < 1.6) { glow.setColor(col(color, 0.35 * extinction)); cv.drawCircle(q[0], q[1], r * 2.6, glow); }
+      const rq = Math.round(r * 5) / 5, aq = Math.round(Math.min(1, 0.55 + (lim - s.mag) * 0.12) * extinction * 8) / 8;
+      const key = `${color}|${rq}|${aq}`;
+      let bk = buckets.get(key);
+      if (!bk) buckets.set(key, (bk = { color, r: rq, a: aq, pts: [] }));
+      bk.pts.push({ x: q[0], y: q[1] });
+      if (!moving && s.name && (s.mag < 1.2 || zoom > 1.6)) labels.push({ x: q[0] + r + 4, y: q[1] + 4, text: s.name, color: red ? c.text2 : 'rgba(236,230,218,0.72)', font: sans, prio: 2 });
+    }
+    const sp = paint(); sp.setStyle(PaintStyle.Stroke); sp.setStrokeCap(StrokeCap.Round);
+    for (const bk of buckets.values()) {
+      sp.setColor(col(bk.color, bk.a)); sp.setStrokeWidth(bk.r * 2);
+      cv.drawPoints(PointMode.Points, bk.pts, sp);
     }
   }
 
@@ -188,25 +223,41 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   }
 
   // ---- satellites & aircraft
-  for (const o of P.objects) {
-    if (o.el < -0.5) continue;
-    if (o.kind === 'sat' ? !layers.sats : !layers.planes) continue;
-    const q = pr.p(enu(o.az, o.el));
-    if (!onScreen(q, 10)) continue;
-    const sel = o.id === P.selectedId;
-    const color = o.kind === 'sat' ? c.sat : c.plane;
-    const d = paint(); d.setColor(col(color, o.kind === 'sat' && o.sunlit === false ? 0.5 : 1));
-    if (o.kind === 'sat') cv.drawCircle(q[0], q[1], sel ? 4.5 : 3, d);
-    else {
-      const s = sel ? 6 : 4.5; const path = Skia.PathBuilder.Make();
-      path.moveTo(q[0], q[1] - s); path.lineTo(q[0] + s * 0.8, q[1] + s * 0.7); path.lineTo(q[0] - s * 0.8, q[1] + s * 0.7); path.close();
-      cv.drawPath(path.build(), d);
+  {
+    const satLit: { x: number; y: number }[] = [], satDark: { x: number; y: number }[] = [];
+    const dot = paint(), ring = paint();
+    ring.setStyle(PaintStyle.Stroke); ring.setStrokeWidth(1.5); ring.setColor(col(c.accent));
+    const planes = Skia.PathBuilder.Make(), planesSel = Skia.PathBuilder.Make();
+    for (const o of P.objects) {
+      if (o.el < -0.5) continue;
+      if (o.kind === 'sat' ? !layers.sats : !layers.planes) continue;
+      const q = pr.p(enu(o.az, o.el));
+      if (!onScreen(q, 10)) continue;
+      const sel = o.id === P.selectedId;
+      const color = o.kind === 'sat' ? c.sat : c.plane;
+      if (o.kind === 'sat') {
+        if (sel) { dot.setColor(col(color)); cv.drawCircle(q[0], q[1], 4.5, dot); }
+        else (o.sunlit === false ? satDark : satLit).push({ x: q[0], y: q[1] });
+      } else {
+        // airliner silhouette, nose along the direction the aircraft is moving across the sky
+        const pb = sel ? planesSel : planes, k = sel ? 0.52 : 0.4;
+        let ang = 0;
+        if (o.next) { const q2 = pr.p(enu(o.next.az, o.next.el)); if (q2 && (q2[0] !== q[0] || q2[1] !== q[1])) ang = Math.atan2(q2[0] - q[0], -(q2[1] - q[1])); }
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        PLANE_POINTS.forEach(([px, py], i) => {
+          const x = q[0] + (px * ca - py * sa) * k, y = q[1] + (px * sa + py * ca) * k;
+          if (i) pb.lineTo(x, y); else pb.moveTo(x, y);
+        });
+        pb.close();
+      }
+      if (sel) cv.drawCircle(q[0], q[1], 13, ring);
+      if (sel || (!moving && o.kind === 'sat' && o.el > 30 && zoom > 1.2)) labels.push({ x: q[0] + 8, y: q[1] - 6, text: o.name, color: sel ? c.accent : color, font: sans, prio: sel ? 9 : 3 });
     }
-    if (sel) {
-      const ring = paint(); ring.setStyle(PaintStyle.Stroke); ring.setStrokeWidth(1.5); ring.setColor(col(c.accent));
-      cv.drawCircle(q[0], q[1], 13, ring);
-    }
-    if (sel || (o.kind === 'sat' && o.el > 30 && zoom > 1.2)) labels.push({ x: q[0] + 8, y: q[1] - 6, text: o.name, color: sel ? c.accent : color, font: sans, prio: sel ? 9 : 3 });
+    const sp = paint(); sp.setStyle(PaintStyle.Stroke); sp.setStrokeCap(StrokeCap.Round); sp.setStrokeWidth(6);
+    if (satDark.length) { sp.setColor(col(c.sat, 0.5)); cv.drawPoints(PointMode.Points, satDark, sp); }
+    if (satLit.length) { sp.setColor(col(c.sat)); cv.drawPoints(PointMode.Points, satLit, sp); }
+    dot.setColor(col(c.plane)); cv.drawPath(planes.build(), dot);
+    dot.setColor(col(c.plane)); cv.drawPath(planesSel.build(), dot);
   }
 
   // ---- ground + horizon
@@ -214,7 +265,8 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   // only the half of the horizon in front of the viewer: points behind project to the far side and would zig-zag
   for (let a = -105; a <= 105; a += 1.5) { const q = pr.p(enu(view.az + a, 0)); if (q && Math.abs(q[0] - w / 2) < w * 4) pts.push(q); }
   if (pts.length > 2) {
-    if (!transparent) {
+    if (!transparent && SO.ground && !drawGround(cv, view, pr.scale, shade(sky(sunAlt, c, mode)[1], 0.38), col(c.ground, 0.98))) {
+      // fallback (no runtime shaders): fill under the horizon polyline
       const gp = paint(); gp.setColor(col(c.ground, 0.97));
       const path = Skia.PathBuilder.Make();
       path.moveTo(pts[0][0], h + 4000);
@@ -226,14 +278,14 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
     const line = Skia.PathBuilder.Make(); pts.forEach((q, i) => (i ? line.lineTo(q[0], q[1]) : line.moveTo(q[0], q[1])));
     cv.drawPath(line.build(), hl);
   }
-  for (let a = 0; a < 360; a += 45) {
+  for (let a = 0; a < 360 && SO.cardinals; a += 45) {
     const q = pr.p(enu(a, 0));
     if (!onScreen(q, -14)) continue;
     labels.push({ x: q[0] - 6, y: q[1] + 18, text: cardinal8(a), color: a === 0 ? c.accent : red ? c.text2 : 'rgba(237,233,225,0.8)', font: mono, prio: 8 });
   }
 
   // ---- labels (simple collision avoidance, highest priority first)
-  if (P.showLabels !== false) {
+  if (P.showLabels !== false && SO.labels) {
     labels.sort((a, b) => b.prio - a.prio);
     const placed: [number, number, number, number][] = [];
     const lp: SkPaint = paint();
@@ -248,6 +300,42 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
       cv.drawText(L.text, L.x, L.y, lp, L.font);
     }
   }
+}
+
+/**
+ * The ground, shaded per pixel: every pixel is turned back into a sky direction (inverse stereographic projection) and
+ * painted when that direction is below the horizon. Exact for any pose, including a phone pointed straight at the floor,
+ * which a "fill under the horizon line" polygon can't express. It fades from a horizon glow into the ground colour with depth.
+ */
+let groundFx: ReturnType<typeof Skia.RuntimeEffect.Make> | undefined;
+function drawGround(cv: SkCanvas, view: View, scale: number, horizon: Float32Array, ground: Float32Array): boolean {
+  if (view.proj !== 'stereo') return false;
+  if (groundFx === undefined) {
+    groundFx = Skia.RuntimeEffect.Make(`
+      uniform float2 res; uniform float scale; uniform float3 f; uniform float3 r; uniform float3 u;
+      uniform float4 horizon; uniform float4 ground;
+      half4 main(float2 p) {
+        float X = (p.x - res.x * 0.5) / scale;
+        float Y = -(p.y - res.y * 0.5) / scale;
+        float rho = length(float2(X, Y));
+        float c = 2.0 * atan(rho * 0.5);
+        float s = rho > 0.000001 ? sin(c) / rho : 1.0;
+        float3 d = cos(c) * f + s * (X * r + Y * u);
+        float a = smoothstep(0.0, -0.004, d.z);
+        float4 col = mix(horizon, ground, smoothstep(0.0, -0.6, d.z));
+        float al = col.a * a;
+        return half4(half3(col.rgb * al), half(al));
+      }`);
+  }
+  if (!groundFx) return false;
+  const h = view.az * D2R, pt = view.alt * D2R;
+  const f = [Math.sin(h) * Math.cos(pt), Math.cos(h) * Math.cos(pt), Math.sin(pt)];
+  const r = [Math.cos(h), -Math.sin(h), 0];
+  const u = [-Math.sin(h) * Math.sin(pt), -Math.cos(h) * Math.sin(pt), Math.cos(pt)];
+  const shader = groundFx.makeShader([view.w, view.h, scale, ...f, ...r, ...u, ...Array.from(horizon), ...Array.from(ground)]);
+  const p = Skia.Paint(); p.setShader(shader);
+  cv.drawRect(Skia.XYWHRect(0, 0, view.w, view.h), p);
+  return true;
 }
 
 /** 'rgba(r,g,b,a)' → ['#rrggbb', a] (Skia.Color handles hex best across platforms) */

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import React, { Activity, useMemo, useState } from 'react';
+import { useWindowDimensions, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { BodyDot, Countdown, EventItem, Glyph, openBody, openPass } from '@/components/kit';
 import { Chip, Empty, Header, Item, Loading, Row, Screen, Section, T, Tabs } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
@@ -13,14 +14,39 @@ import { useSettings } from '@/store/settings';
 import { space, useTheme } from '@/theme';
 
 type Tab = 'planets' | 'stars' | 'sats' | 'events';
+const TABS: Tab[] = ['planets', 'stars', 'sats', 'events'];
 
 export default function Almanac() {
   const [tab, setTab] = useState<Tab>('planets');
+  // All four panels are mounted up front: React renders the hidden ones at low priority in the background (Activity), so by
+  // the time you tap a tab its data is already there and switching only has to slide it in.
+  const { width } = useWindowDimensions();
+  const dx = useSharedValue(0);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: dx.value }] }));
+  const go = (v: Tab) => {
+    if (v === tab) return;
+    const dir = TABS.indexOf(v) > TABS.indexOf(tab) ? 1 : -1;
+    setTab(v);
+    // a plain slide: no spring, so nothing overshoots or rebounds
+    dx.value = dir * width * 0.28;
+    dx.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) });
+  };
+  // stable elements: switching tabs re-renders only the tab strip and the slide, never the panels' content
+  const PANELS = useMemo<Record<Tab, React.ReactNode>>(() => ({ planets: <Planets />, stars: <Stars />, sats: <Sats />, events: <Events /> }), []);
   return (
     <Screen>
       <Header eyebrow="What you can see, and when" title="Almanac" />
-      <Tabs value={tab} onChange={setTab} options={[{ value: 'planets', label: 'Planets' }, { value: 'stars', label: 'Stars' }, { value: 'sats', label: 'Satellites' }, { value: 'events', label: 'Events' }]} />
-      {tab === 'planets' ? <Planets /> : tab === 'stars' ? <Stars /> : tab === 'sats' ? <Sats /> : <Events />}
+      <Tabs value={tab} onChange={go} options={[{ value: 'planets', label: 'Planets' }, { value: 'stars', label: 'Stars' }, { value: 'sats', label: 'Satellites' }, { value: 'events', label: 'Events' }]} />
+      {/* clipped so the sliding panel never widens the page */}
+      <View style={{ overflow: 'hidden', marginHorizontal: -space.lg, paddingHorizontal: space.lg }}>
+        <Animated.View style={[{ gap: space.xl }, slide]}>
+          {TABS.map((k) => (
+            <Activity key={k} mode={k === tab ? 'visible' : 'hidden'}>
+              <View style={{ gap: space.xl }}>{PANELS[k]}</View>
+            </Activity>
+          ))}
+        </Animated.View>
+      </View>
     </Screen>
   );
 }

@@ -13,16 +13,23 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LogBox, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { LaunchIntro } from '@/components/Logo';
+import { BRAND, LaunchIntro } from '@/components/Logo';
+import { UpdateGate } from '@/components/UpdatePrompt';
 import { AstroProvider } from '@/hooks/astro';
-import { TrackerProvider } from '@/hooks/tracker';
+import { TrackerProvider, useTracker } from '@/hooks/tracker';
 import { configureNotifications } from '@/lib/reminders';
 import { hydrateSettings, useSettings } from '@/store/settings';
-import { PALETTES, ThemeProvider, useTheme } from '@/theme';
+import { ThemeProvider, useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 // web-only dev noise from a dependency forwarding `collapsable={false}` to the DOM
 LogBox.ignoreLogs(['Received `false` for a non-boolean attribute']);
+
+/** The launch animation, kept on screen until the data behind it has loaded (see LaunchIntro for the time limits). */
+function Boot({ onDone }: { onDone: () => void }) {
+  const t = useTracker();
+  return <LaunchIntro ready={t.bootReady} onDone={onDone} />;
+}
 
 function Shell() {
   const { c, dark } = useTheme();
@@ -57,7 +64,8 @@ export default function RootLayout() {
   }, [ready, introDone, settings.onboarded, path, router]);
   const finishIntro = useCallback(() => setIntroDone(true), []);
 
-  if (!ready) return <View style={{ flex: 1, backgroundColor: PALETTES.night.bg }} />;
+  // same orange as the native splash and the launch animation, so nothing flashes while fonts and settings load
+  if (!ready) return <View style={{ flex: 1, backgroundColor: BRAND }} />;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -65,7 +73,8 @@ export default function RootLayout() {
           <TrackerProvider>
             <AstroProvider>
               <Shell />
-              {!introDone ? <LaunchIntro onDone={finishIntro} /> : null}
+              {!introDone ? <Boot onDone={finishIntro} /> : null}
+              <UpdateGate enabled={introDone && settings.onboarded} />
             </AstroProvider>
           </TrackerProvider>
         </ThemeProvider>

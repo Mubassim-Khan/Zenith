@@ -1,5 +1,5 @@
 import * as sat from 'satellite.js';
-import { destination, FT_TO_KM, KT_TO_KMH, Observer, R2D, wrap360 } from './geo';
+import { D2R, destination, distanceKm, FT_TO_KM, KT_TO_KMH, Observer, R2D, wrap360 } from './geo';
 import { toGd } from './orbit';
 
 export type RawPlane = {
@@ -24,7 +24,7 @@ export type RawPlane = {
   emergency?: string;
 };
 
-export type PlaneFeed = { planes: RawPlane[]; fetchedAt: number };
+export type PlaneFeed = { planes: RawPlane[]; fetchedAt: number; source: string };
 
 export type PlaneLook = {
   id: string;
@@ -55,21 +55,82 @@ const SOURCES: { name: string; url: (lat: string, lon: string, nm: number) => st
   { name: 'adsb.lol', url: (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}` },
 ];
 
+const FEED_TIMEOUT_MS = 8000;
+
+/** fetch() that gives up: a stalled mobile connection otherwise hangs forever and the fallback source is never tried. */
+async function fetchJson(url: string, ms = FEED_TIMEOUT_MS) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Aircraft feed responded ${res.status}`);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+
+/**
+ * OpenSky Network: a second, independent receiver network (anonymous, rate limited, positions ~10 s old). Community feeds
+ * like adsb.fi have almost no receivers in parts of the world (e.g. Pakistan returns 0 aircraft), where OpenSky still sees some.
+ * Used only when the primary feeds come back empty or fail; results are cached ~25 s to stay inside the anonymous quota.
+ */
+let osCache: { key: string; at: number; feed: PlaneFeed } | null = null;
+async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed> {
+  const nm = Math.min(250, radiusNm), dLat = nm / 60, dLon = dLat / Math.max(0.2, Math.cos(o.lat * D2R));
+  const q = `lamin=${(o.lat - dLat).toFixed(2)}&lamax=${(o.lat + dLat).toFixed(2)}&lomin=${(o.lon - dLon).toFixed(2)}&lomax=${(o.lon + dLon).toFixed(2)}`;
+  if (osCache && osCache.key === q && Date.now() - osCache.at < 25_000) return osCache.feed;
+  const data = await fetchJson(`https://opensky-network.org/api/states/all?${q}`, 12_000);
+  const now = Date.now(), tNow = typeof data.time === 'number' ? data.time : now / 1000;
+  const planes: RawPlane[] = [];
+  for (const v of (data.states ?? []) as any[][]) {
+    const [hex, call, , timePos, , lon, lat, baro, ground, vel, trk, vr, , geo, squawk] = v;
+    if (lat == null || lon == null || timePos == null) continue;
+    planes.push({
+      hex: String(hex), flight: call ? String(call).trim() : undefined, lat, lon,
+      alt_baro: ground ? 'ground' : baro != null ? Math.round(baro * 3.28084) : undefined,
+      alt_geom: geo != null ? Math.round(geo * 3.28084) : undefined,
+      gs: vel != null ? vel * 1.94384 : undefined, track: trk ?? undefined,
+      baro_rate: vr != null ? vr * 196.85 : undefined, seen_pos: Math.max(0, tNow - timePos), squawk: squawk ?? undefined,
+    });
+  }
+  const feed = { planes, fetchedAt: now, source: 'OpenSky' };
+  osCache = { key: q, at: now, feed };
+  return feed;
+}
+
+let primaryEmptyUntil = 0; // after both community feeds return nothing, go straight to OpenSky for a minute
+
 export async function fetchPlanes(o: Observer, radiusNm: number): Promise<PlaneFeed> {
   const la = o.lat.toFixed(3), lo = o.lon.toFixed(3), nm = Math.min(250, radiusNm);
   const proxy = process.env.EXPO_PUBLIC_ADSB_PROXY;
-  const urls = proxy ? [`${proxy}?lat=${la}&lon=${lo}&nm=${nm}`] : SOURCES.map((s) => s.url(la, lo, nm));
-  let lastErr: unknown = null;
-  for (const url of urls) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Aircraft feed responded ${res.status}`);
-      const data = await res.json();
-      const planes = (data.aircraft ?? data.ac ?? []) as RawPlane[];
-      return { planes, fetchedAt: Date.now() };
-    } catch (e) { lastErr = e; }
+  // web: the Metro dev server relays the feeds (see metro.config.js); try it first, then the direct URLs
+  const web = process.env.EXPO_OS === 'web';
+  const list: { name: string; url: string }[] = proxy ? [{ name: 'proxy', url: `${proxy}?lat=${la}&lon=${lo}&nm=${nm}` }]
+    : [...(web ? [{ name: 'relay', url: `/__adsb?lat=${la}&lon=${lo}&nm=${nm}` }] : []), ...SOURCES.map((s) => ({ name: s.name, url: s.url(la, lo, nm) }))];
+  const errors: string[] = [];
+  let empty: PlaneFeed | null = null;
+  if (Date.now() >= primaryEmptyUntil) {
+    for (const src of list) {
+      try {
+        const data = await fetchJson(src.url);
+        const planes = data.aircraft ?? data.ac;
+        if (!Array.isArray(planes)) throw new Error('unexpected response');
+        if (planes.length) return { planes: planes as RawPlane[], fetchedAt: Date.now(), source: src.name };
+        empty = { planes: [], fetchedAt: Date.now(), source: src.name };
+      } catch (e: any) {
+        errors.push(`${src.name}: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
+      }
+    }
+    if (empty) primaryEmptyUntil = Date.now() + 60_000;
   }
-  throw lastErr instanceof Error ? lastErr : new Error('Aircraft feed unavailable');
+  try {
+    const f = await fetchOpenSky(o, radiusNm);
+    if (f.planes.length || empty || primaryEmptyUntil > Date.now()) return f;
+    errors.push('OpenSky: no aircraft');
+  } catch (e: any) {
+    errors.push(`OpenSky: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
+  }
+  if (empty) return empty;
+  throw new Error(errors.join(' · ') || 'Aircraft feed unavailable');
 }
 
 /** Dead-reckon one aircraft to time `t` (ms) and compute where it is in the observer's sky. */
@@ -139,33 +200,70 @@ export function planeEvent(p: RawPlane, fetchedAt: number, now: number, o: Obser
   };
 }
 
-// ------------------------------------------------------------------ route lookup (best effort)
-export type Route = { codes: string; airports: { name: string; code: string; country?: string }[] };
-const routeCache = new Map<string, Route | null>();
+// ------------------------------------------------------------------ flight details (best effort)
+export type Airport = { name: string; city?: string; iata?: string; icao?: string; country?: string; lat?: number; lon?: number };
+export type FlightInfo = {
+  airline?: string; flightNo?: string; origin?: Airport; destination?: Airport;
+  owner?: string; manufacturer?: string; model?: string; photo?: string; photoThumb?: string;
+};
+const flightCache = new Map<string, FlightInfo | null>();
+const inflight = new Map<string, Promise<FlightInfo | null>>();
+const airport = (a: any): Airport | undefined => (a ? {
+  name: a.name ?? '', city: a.municipality, iata: a.iata_code, icao: a.icao_code, country: a.country_name, lat: a.latitude, lon: a.longitude,
+} : undefined);
+
+async function getJson(url: string, ms = 8000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal }); return r.ok ? await r.json() : null; } catch { return null; } finally { clearTimeout(t); }
+}
 
 /**
- * Origin/destination for a callsign via adsb.lol's community route database. ADS-B itself does not carry
- * routes, so this can be missing or wrong for charter/private flights. Results are cached per callsign.
+ * Airline, route, operator and photo for one aircraft, from the free adsbdb.com community database (callsign → flight
+ * route, mode-S hex → airframe). ADS-B itself carries none of this, so it can be missing or wrong (charters, private jets,
+ * reused callsigns). Scheduled departure/arrival times are not in any free source; see `flightProgress` for the estimates.
  */
-export async function lookupRoute(callsign: string, lat: number, lon: number): Promise<Route | null> {
-  const key = callsign.trim().toUpperCase();
-  if (!key || routeCache.has(key)) return routeCache.get(key) ?? null;
-  try {
-    const res = await fetch('https://api.adsb.lol/api/0/routeset', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ planes: [{ callsign: key, lat, lng: lon }] }),
-    });
-    if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    const r = Array.isArray(data) ? data[0] : null;
-    const codes: string | undefined = r?._airport_codes_iata || r?.airport_codes;
-    const route: Route | null = codes && codes !== 'unknown'
-      ? { codes, airports: (r?._airports ?? []).map((a: any) => ({ name: a.name ?? '', code: a.iata || a.icao || '', country: a.countryiso2 })) }
-      : null;
-    routeCache.set(key, route);
-    return route;
-  } catch {
-    routeCache.set(key, null);
-    return null;
-  }
+export function lookupFlight(callsign: string | undefined, hex: string): Promise<FlightInfo | null> {
+  const call = (callsign ?? '').trim().toUpperCase();
+  const key = `${call}|${hex}`;
+  if (flightCache.has(key)) return Promise.resolve(flightCache.get(key) ?? null);
+  const running = inflight.get(key);
+  if (running) return running;
+  const p = (async () => {
+    const [route, plane] = await Promise.all([
+      call ? getJson(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(call)}`) : null,
+      getJson(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(hex)}`),
+    ]);
+    const fr = route?.response?.flightroute, ac = plane?.response?.aircraft;
+    const info: FlightInfo = {
+      airline: fr?.airline?.name ?? ac?.registered_owner, flightNo: fr?.callsign_iata ?? undefined,
+      origin: airport(fr?.origin), destination: airport(fr?.destination),
+      owner: ac?.registered_owner, manufacturer: ac?.manufacturer, model: ac?.type, photo: ac?.url_photo, photoThumb: ac?.url_photo_thumbnail,
+    };
+    const empty = !info.airline && !info.origin && !info.model;
+    flightCache.set(key, empty ? null : info);
+    inflight.delete(key);
+    return empty ? null : info;
+  })();
+  inflight.set(key, p);
+  return p;
+}
+
+export type FlightProgress = {
+  fraction: number; flownKm: number; remainingKm: number;
+  /** estimated, from distance and current ground speed */
+  etaT: number | null; departedT: number | null;
+};
+
+/** Progress along origin → destination, with an ETA from great-circle distance at the current ground speed. */
+export function flightProgress(info: FlightInfo | null, lat: number, lon: number, gsKt: number, now: number): FlightProgress | null {
+  const o = info?.origin, d = info?.destination;
+  if (!o || !d || o.lat == null || o.lon == null || d.lat == null || d.lon == null) return null;
+  const flownKm = distanceKm(o.lat, o.lon, lat, lon), remainingKm = distanceKm(lat, lon, d.lat, d.lon);
+  const total = flownKm + remainingKm;
+  const kmh = gsKt * KT_TO_KMH;
+  return {
+    fraction: total > 0 ? Math.min(1, Math.max(0, flownKm / total)) : 0, flownKm, remainingKm,
+    etaT: kmh > 150 ? now + (remainingKm / kmh) * 3600e3 : null,
+    departedT: kmh > 150 ? now - (flownKm / kmh) * 3600e3 : null,
+  };
 }

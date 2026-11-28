@@ -1,12 +1,14 @@
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import React from 'react';
+import { Image, Text, View, useWindowDimensions } from 'react-native';
 import { openAR, openPass } from '@/components/kit';
+import { PlaneGlyph } from '@/components/PlaneGlyph';
 import { SkyChart } from '@/components/SkyChart';
 import { BackBar, Button, Empty, Item, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
-import { useTracker } from '@/hooks/tracker';
+import { useTracker, type Obj } from '@/hooks/tracker';
+import { useFlight } from '@/hooks/useFlight';
 import { useTrail } from '@/hooks/useTrail';
-import { lookupRoute, type Route } from '@/lib/adsb';
+import { flightProgress, type FlightInfo } from '@/lib/adsb';
 import { describeEvent, etaText, verdict } from '@/lib/describe';
 import { flightLevel, fmtClock, fmtDist, fmtSpeedKmh } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
@@ -25,10 +27,7 @@ export default function ObjectDetail() {
   const trail = useTrail(o, 900);
   const raw = id?.startsWith('air-') ? t.rawPlanes.get(id.slice(4)) : undefined;
   const def = id?.startsWith('sat-') ? t.satDefs.get(Number(id.slice(4))) : undefined;
-  const [route, setRoute] = useState<Route | null | undefined>(undefined);
-  useEffect(() => {
-    if (raw?.flight && raw.lat != null && raw.lon != null) lookupRoute(raw.flight, raw.lat, raw.lon).then(setRoute);
-  }, [raw?.flight]); // eslint-disable-line react-hooks/exhaustive-deps
+  const info = useFlight(id?.startsWith('air-') ? id.slice(4) : undefined, raw?.flight);
 
   if (!o) {
     return (
@@ -57,12 +56,7 @@ export default function ObjectDetail() {
           <T v="body">{o.kind === 'air' ? [raw?.desc ?? o.type, raw?.ownOp].filter(Boolean).join(' · ') || o.sub : o.sub}</T>
         </View>
 
-        {o.kind === 'air' && route ? (
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontFamily: F.serif, fontSize: 40, color: c.text, letterSpacing: 1 }}>{route.codes.split('-').join(' → ')}</Text>
-            <T v="small">{route.airports.map((a) => a.name).filter(Boolean).join(' → ') || 'Route from the community database; may be inaccurate.'}</T>
-          </View>
-        ) : null}
+        {o.kind === 'air' ? <FlightCard info={info} o={o} now={t.now} hour12={s.hour12} /> : null}
 
         <T v="body">{v.why}</T>
 
@@ -102,6 +96,68 @@ export default function ObjectDetail() {
 
         <Button title="Find it with the camera" icon="scan" onPress={() => openAR(o.id)} />
       </Screen>
+    </View>
+  );
+}
+
+const dur = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60);
+  return h ? `${h} h ${String(m % 60).padStart(2, '0')} m` : `${m} min`;
+};
+
+/** Flightradar-style card: airline, route, progress bar, estimated departure / arrival, airframe and photo. */
+function FlightCard({ info, o, now, hour12 }: { info: FlightInfo | null | undefined; o: Obj; now: number; hour12: boolean }) {
+  const { c } = useTheme();
+  if (info === undefined) return <T v="small">Looking up airline and route…</T>;
+  if (!info) return <T v="small">No airline or route found for this callsign (private, charter or military flights are often missing).</T>;
+  const prog = flightProgress(info, o.lat, o.lon, o.speedKmh / 1.852, now);
+  const o1 = info.origin, d1 = info.destination;
+  const code = (a?: { iata?: string; icao?: string }) => a?.iata || a?.icao || '—';
+  const place = (a?: { city?: string; name: string }) => [a?.city, a?.name].filter(Boolean).filter((x, i, arr) => arr.indexOf(x) === i).join(' · ');
+  return (
+    <View style={{ gap: space.md }}>
+      <Row gap={8} style={{ flexWrap: 'wrap' }}>
+        {info.airline ? <Tag label={info.airline} color={c.accent} /> : null}
+        {info.flightNo ? <Tag label={info.flightNo} /> : null}
+      </Row>
+      {o1 && d1 ? (
+        <>
+          <Row style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: F.serif, fontSize: 40, color: c.text, letterSpacing: 1 }}>{code(o1)}</Text>
+              <T v="small" numberOfLines={2}>{place(o1)}</T>
+            </View>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <Text style={{ fontFamily: F.serif, fontSize: 40, color: c.text, letterSpacing: 1 }}>{code(d1)}</Text>
+              <T v="small" numberOfLines={2} style={{ textAlign: 'right' }}>{place(d1)}</T>
+            </View>
+          </Row>
+          {prog ? (
+            <>
+              <View style={{ height: 22, justifyContent: 'center' }}>
+                <View style={{ height: 3, borderRadius: 2, backgroundColor: c.line }} />
+                <View style={{ position: 'absolute', left: 0, width: `${prog.fraction * 100}%`, height: 3, borderRadius: 2, backgroundColor: c.accent }} />
+                <View style={{ position: 'absolute', left: `${prog.fraction * 100}%`, marginLeft: -11, width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}>
+                  <PlaneGlyph size={22} color={c.accent} heading={90} />
+                </View>
+              </View>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <View>
+                  <T v="label">DEPARTED (EST.)</T>
+                  <T v="body">{prog.departedT ? `${fmtClock(prog.departedT, hour12)} · ${dur(now - prog.departedT)} ago` : '—'}</T>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <T v="label">ARRIVES (EST.)</T>
+                  <T v="body">{prog.etaT ? `${fmtClock(prog.etaT, hour12)} · in ${dur(prog.etaT - now)}` : '—'}</T>
+                </View>
+              </Row>
+              <T v="small">{Math.round(prog.flownKm).toLocaleString()} km flown · {Math.round(prog.remainingKm).toLocaleString()} km to go. Times are estimates from distance and current speed (device time zone); scheduled times are not available from free data sources.</T>
+            </>
+          ) : null}
+        </>
+      ) : <T v="small">Route not known for this callsign.</T>}
+      {info.photo ? <Image source={{ uri: info.photo }} style={{ width: '100%', height: 170, borderRadius: 14, backgroundColor: c.surface2 }} resizeMode="cover" accessibilityLabel="Photo of this aircraft" /> : null}
+      <T v="small">{[info.manufacturer && info.model ? `${info.manufacturer} ${info.model}` : info.model, info.owner ? `operated by ${info.owner}` : null].filter(Boolean).join(' · ')}</T>
     </View>
   );
 }

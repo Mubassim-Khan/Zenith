@@ -8,8 +8,10 @@ import { LiveMap } from '@/components/LiveMap';
 import type { MapStyle } from '@/components/LiveMap.types';
 import { Button, Row, Segmented, StatGrid, T, Tag, tap } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
+import { useFlight } from '@/hooks/useFlight';
 import { useTrail } from '@/hooks/useTrail';
-import { flightLevel, fmtDist, fmtSpeedKmh } from '@/lib/format';
+import { flightProgress } from '@/lib/adsb';
+import { flightLevel, fmtClock, fmtDist, fmtSpeedKmh } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
 import { useSettings } from '@/store/settings';
 import { F, kindColor, radius, space, useTheme } from '@/theme';
@@ -28,12 +30,18 @@ export default function MapScreen() {
   const objects = useMemo(() => t.objects.filter((o) => filter === 'all' || o.kind === filter), [t.objects, filter]);
   const o = t.objects.find((x) => x.id === sel);
   const ahead = useTrail(o, 900).ground;
+  const flight = useFlight(o?.kind === 'air' ? o.id.slice(4) : undefined, o?.name);
+  const prog = o?.kind === 'air' ? flightProgress(flight ?? null, o.lat, o.lon, o.speedKmh / 1.852, t.now) : null;
+  const route = flight?.origin?.lat != null && flight.origin.lon != null && flight.destination?.lat != null && flight.destination.lon != null
+    ? { from: { latitude: flight.origin.lat, longitude: flight.origin.lon, code: flight.origin.iata ?? flight.origin.icao ?? '' }, to: { latitude: flight.destination.lat, longitude: flight.destination.lon, code: flight.destination.iata ?? flight.destination.icao ?? '' } }
+    : null;
+  const routeLine = flight ? [flight.airline, flight.origin && flight.destination ? `${flight.origin.iata ?? flight.origin.icao} → ${flight.destination.iata ?? flight.destination.icao}` : null, prog?.etaT ? `ETA ${fmtClock(prog.etaT, s.hour12)}` : null].filter(Boolean).join(' · ') : '';
   const history = o?.kind === 'air' ? (t.trails.get(o.id.slice(4)) ?? []).map((p) => ({ latitude: p.lat, longitude: p.lon, altFt: p.altFt })).concat([{ latitude: o.lat, longitude: o.lon, altFt: o.altKm / 0.0003048 }]) : undefined;
   const count = { air: t.objects.filter((x) => x.kind === 'air').length, sat: t.objects.filter((x) => x.kind === 'sat' && x.el > 0).length };
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0B0B0A' }}>
-      <LiveMap observer={t.observer} objects={objects} selectedId={sel} onSelect={setSel} history={history} ahead={ahead} style={style} c={c} />
+      <LiveMap observer={t.observer} objects={objects} selectedId={sel} onSelect={setSel} history={history} ahead={route ? undefined : ahead} route={route} style={style} c={c} />
 
       <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <Glass scheme="dark" strong radius={radius.lg} style={styles.bar}>
@@ -41,7 +49,7 @@ export default function MapScreen() {
             <View>
               <Text style={{ fontFamily: F.serif, fontSize: 26, color: '#EDE9E1' }}>Live map</Text>
               <Text style={{ fontFamily: F.mono, fontSize: 11, color: 'rgba(237,233,225,0.6)' }}>
-                {t.planeStatus === 'ok' ? `${count.air} aircraft` : t.planeStatus === 'error' ? 'aircraft feed offline' : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…'} · {count.sat} satellites up
+                {t.planeStatus === 'ok' ? (t.planeCount === 0 ? 'no aircraft reported near you' : `${count.air} aircraft`) : t.planeStatus === 'error' ? `aircraft feed offline${t.planeError ? ` (${t.planeError})` : ''}` : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…'} · {count.sat} satellites up
               </Text>
             </View>
             <Row gap={6}>
@@ -68,6 +76,7 @@ export default function MapScreen() {
             <View style={{ flex: 1 }}>
               <T v="serif" numberOfLines={1} color="#EDE9E1">{o.name}</T>
               <T v="small" numberOfLines={1} color="rgba(237,233,225,0.6)">{o.sub}</T>
+              {routeLine ? <T v="small" numberOfLines={1} color="rgba(237,233,225,0.85)">{routeLine}</T> : null}
             </View>
             {o.kind === 'air' && o.vrFpm ? <Tag label={o.vrFpm > 300 ? 'Climbing' : o.vrFpm < -300 ? 'Descending' : 'Level'} icon={o.vrFpm > 300 ? 'trending-up' : o.vrFpm < -300 ? 'trending-down' : 'remove'} /> : null}
           </Row>

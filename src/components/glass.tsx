@@ -10,7 +10,7 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'ex
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle, type PressableProps } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { PALETTES, useTheme } from '@/theme';
 
 const safe = (f: () => boolean) => { try { return f(); } catch { return false; } };
@@ -57,10 +57,11 @@ export function Squish({ children, style, scaleTo = 0.94, onPressIn, onPressOut,
   return (
     <APressable
       {...rest}
-      onPressIn={(e) => { s.value = withSpring(scaleTo, { damping: 14, stiffness: 420 }); onPressIn?.(e); }}
-      onPressOut={(e) => { s.value = withSpring(1, { damping: 9, stiffness: 260 }); onPressOut?.(e); }}
-      onHoverIn={(e) => { lift.value = withSpring(1, { damping: 15, stiffness: 240 }); onHoverIn?.(e); }}
-      onHoverOut={(e) => { lift.value = withSpring(0, { damping: 15, stiffness: 240 }); onHoverOut?.(e); }}
+      // timed, not sprung: a spring overshoots on release, which reads as a jiggle/bounce on every tap
+      onPressIn={(e) => { s.value = withTiming(scaleTo, { duration: 70, easing: Easing.out(Easing.quad) }); onPressIn?.(e); }}
+      onPressOut={(e) => { s.value = withTiming(1, { duration: 120, easing: Easing.out(Easing.cubic) }); onPressOut?.(e); }}
+      onHoverIn={(e) => { lift.value = withTiming(1, { duration: 120 }); onHoverIn?.(e); }}
+      onHoverOut={(e) => { lift.value = withTiming(0, { duration: 120 }); onHoverOut?.(e); }}
       style={[style, anim]}>
       {children}
     </APressable>

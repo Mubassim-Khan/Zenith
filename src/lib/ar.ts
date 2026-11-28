@@ -70,4 +70,10 @@ export function pitchRollFromUp(ux: number, uy: number, uz: number) {
   return { pitch, roll };
 }
 
+/** World direction (east, north, up) the back camera looks along, from W3C-style alpha/beta/gamma in radians. */
+export function cameraDir(alpha: number, beta: number, gamma: number) {
+  const ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta), cg = Math.cos(gamma), sg = Math.sin(gamma);
+  return { e: -(ca * sg + sa * sb * cg), n: -(sa * sg - ca * sb * cg), u: -(cb * cg) };
+}
+
 export const normHeading = wrap360;

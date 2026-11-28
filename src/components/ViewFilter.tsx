@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { setSettings, useSettings, type Settings } from '@/store/settings';
+import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { getSettings, setSettings, useSettings, type Settings } from '@/store/settings';
 import { F, PALETTES } from '@/theme';
 import { Glass, Squish } from './glass';
 
@@ -29,7 +29,8 @@ const ITEMS: { g: Group; label: string; icon: React.ComponentProps<typeof Ionico
 ];
 
 function Segment({ on, label, icon, color, count, onPress }: { on: boolean; label: string; icon: any; color: string; count?: number; onPress: () => void }) {
-  const lens = useAnimatedStyle(() => ({ opacity: withSpring(on ? 1 : 0, { damping: 18, stiffness: 260 }), transform: [{ scale: withSpring(on ? 1 : 0.85, { damping: 14, stiffness: 260 }) }] }));
+  // a plain fade: no scale or spring, so toggling never jumps or bounces
+  const lens = useAnimatedStyle(() => ({ opacity: withTiming(on ? 1 : 0, { duration: 140, easing: Easing.out(Easing.quad) }) }));
   return (
     <Squish onPress={onPress} scaleTo={0.92} style={styles.seg} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={`Show ${label}`}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.lens, lens]} />
@@ -45,7 +46,7 @@ export function ViewFilter({ counts, red }: { counts?: Partial<Record<Group, num
   const s = useSettings();
   const p = red ? PALETTES.red : PALETTES.night;
   const press = (g: Group) => {
-    const next = toggleGroup(s.layers, g);
+    const next = toggleGroup(getSettings().layers, g);
     if (!next) { if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); return; }
     if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
     setSettings({ layers: next });

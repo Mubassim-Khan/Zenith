@@ -24,7 +24,8 @@
         "ACCESS_FINE_LOCATION",
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "package": "app.zenith.sky"
     },
@@ -58,9 +59,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0E0D0B",
+          "backgroundColor": "#F2703B",
           "image": "./assets/splash-icon.png",
-          "imageWidth": 150,
+          "imageWidth": 200,
           "resizeMode": "contain"
         }
       ]

@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { StyleSheet, Switch, TextInput, View } from 'react-native';
 import { Logo, Wordmark } from '@/components/Logo';
+import { UpdatePrompt } from '@/components/UpdatePrompt';
+import { checkForUpdate, CURRENT_BUILD, type UpdateInfo } from '@/lib/updater';
 import { BackBar, Button, Chip, Item, Row, Screen, Section, Segmented, T } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
 import { GROUPS, GroupId } from '@/lib/tle';
@@ -15,6 +17,15 @@ export default function Settings() {
   const [lat, setLat] = useState(s.manualLocation ? String(s.manualLocation.lat) : '');
   const [lon, setLon] = useState(s.manualLocation ? String(s.manualLocation.lon) : '');
   const [err, setErr] = useState<string | null>(null);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const checkNow = async () => {
+    setUpdateMsg('Checking…');
+    const r = await checkForUpdate(true);
+    if (r.status === 'available') { setUpdateMsg(`Build ${r.info.build} is available`); setUpdate(r.info); }
+    else if (r.status === 'error') setUpdateMsg(r.message);
+    else setUpdateMsg(CURRENT_BUILD > 0 ? 'You are up to date' : 'Development build: no installed version to compare');
+  };
   const input = { flex: 1, minWidth: 0, borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong, borderRadius: radius.sm, color: c.text, backgroundColor: c.bg, paddingHorizontal: 12, paddingVertical: 11, fontSize: 15, fontFamily: F.mono } as const;
 
   const saveLoc = () => {
@@ -98,6 +109,7 @@ export default function Settings() {
 
         <Section label="Data">
           <Item title="Refresh satellite data" sub={t.satStatus === 'error' ? t.satError ?? 'Failed' : `Orbit data ${t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} days`} old`} onPress={t.refresh} />
+          <Item title="Check for updates" sub={updateMsg ?? (CURRENT_BUILD > 0 ? `You have build ${CURRENT_BUILD}` : 'Development build')} onPress={checkNow} />
           <Item title="Replay the introduction" onPress={() => { setSettings({ onboarded: false }); router.replace('/onboarding'); }} />
           <Item title="Reset all settings" titleColor={c.bad} onPress={() => setSettings({ ...DEFAULTS, onboarded: true })} chevron={false} />
         </Section>
@@ -108,6 +120,7 @@ export default function Settings() {
           <T v="small" style={{ textAlign: 'center' }}>Satellites: CelesTrak · Aircraft: adsb.fi / adsb.lol · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial · Coastlines: Natural Earth</T>
         </View>
       </Screen>
+      {update ? <UpdatePrompt info={update} onClose={() => setUpdate(null)} /> : null}
     </View>
   );
 }

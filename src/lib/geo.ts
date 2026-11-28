@@ -28,3 +28,10 @@ export function destination(lat: number, lon: number, bearingDeg: number, distKm
 export function smoothAngle(prev: number, next: number, k: number) {
   return wrap360(prev + wrap180(next - prev) * k);
 }
+
+/** Great-circle distance in km. */
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const p1 = lat1 * D2R, p2 = lat2 * D2R, dp = p2 - p1, dl = (lon2 - lon1) * D2R;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(a)));
+}

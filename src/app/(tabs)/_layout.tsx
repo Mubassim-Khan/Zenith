@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glass, Squish } from '@/components/glass';
 import { tap } from '@/components/ui';
@@ -19,10 +19,36 @@ const META: Record<string, { label: string; on: Icon; off: Icon }> = {
 };
 
 const BAR_H = 64, INSET = 6;
-// Liquid lens: the edge moving in the direction of travel is stiffer than the trailing edge,
-// so the lens stretches toward the new tab and then settles like a droplet.
-const LEAD = { damping: 22, stiffness: 420, mass: 0.7 };
-const TRAIL = { damping: 18, stiffness: 160, mass: 0.9 };
+// Liquid lens: the edge moving in the direction of travel is stiffer than the trailing edge, so the lens stretches
+// toward the new tab and then settles. Both are close to critically damped: it flows, it does not bounce.
+const LEAD = { damping: 34, stiffness: 380, mass: 0.7 };
+const TRAIL = { damping: 26, stiffness: 170, mass: 0.9 };
+const GRAB = { damping: 24, stiffness: 420, mass: 0.6 };
+
+/**
+ * One tab. Its filled/coloured look is a second layer whose opacity follows how close the lens is, so the icon and the
+ * glass are driven by the same shared values and always move as one gesture (no separate "icon first, glass later").
+ */
+function TabItem({ i, slot, L, R, meta, c, onGrab, onPress }: {
+  i: number; slot: number; L: SharedValue<number>; R: SharedValue<number>; meta: { label: string; on: Icon; off: Icon };
+  c: ReturnType<typeof useTheme>['c']; onGrab: (down: boolean) => void; onPress: () => void;
+}) {
+  const near = useDerivedValue(() => Math.max(0, 1 - Math.abs((L.value + R.value) / 2 - (i + 0.5) * slot) / Math.max(1, slot)));
+  const onStyle = useAnimatedStyle(() => ({ opacity: near.value, transform: [{ translateY: -1.5 * near.value }, { scale: 0.94 + 0.08 * near.value }] }));
+  const offStyle = useAnimatedStyle(() => ({ opacity: 1 - near.value }));
+  return (
+    <Pressable style={styles.item} onPressIn={() => onGrab(true)} onPressOut={() => onGrab(false)} onPress={onPress} accessibilityRole="tab" accessibilityLabel={meta.label}>
+      <Animated.View pointerEvents="none" style={[styles.layer, offStyle]}>
+        <Ionicons name={meta.off} size={21} color={c.text3} />
+        <Text style={{ fontFamily: F.sansMedium, fontSize: 10.5, color: c.text3 }}>{meta.label}</Text>
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.layer, onStyle]}>
+        <Ionicons name={meta.on} size={21} color={c.text} />
+        <Text style={{ fontFamily: F.sansSemi, fontSize: 10.5, color: c.text }}>{meta.label}</Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const { c } = useTheme();
@@ -30,26 +56,35 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const [w, setW] = useState(0);
   const n = state.routes.length;
   const slot = w / Math.max(1, n);
-  const L = useSharedValue(0), R = useSharedValue(0), squash = useSharedValue(1);
-  const prev = useRef(state.index);
+  const L = useSharedValue(0), R = useSharedValue(0), grab = useSharedValue(0);
+  const at = useRef(state.index); // the tab the lens is heading for
   const ready = useRef(false);
+  const lastW = useRef(0);
 
   const edges = (i: number) => [i * slot + INSET, (i + 1) * slot - INSET] as const;
 
-  // follow the active tab
-  useEffect(() => {
-    if (!w) return;
-    const [l, r] = edges(state.index);
-    if (!ready.current) { L.value = l; R.value = r; ready.current = true; prev.current = state.index; return; }
-    const right = state.index > prev.current;
+  const moveLens = (index: number) => {
+    const [l, r] = edges(index);
+    const right = index > at.current;
     L.value = withSpring(l, right ? TRAIL : LEAD);
     R.value = withSpring(r, right ? LEAD : TRAIL);
-    squash.value = withSequence(withSpring(0.86, { damping: 30, stiffness: 600 }), withSpring(1, { damping: 10, stiffness: 220 }));
-    prev.current = state.index;
+    at.current = index;
+  };
+
+  // follow route changes that did not come from a tap (deep links, router.navigate, back)
+  useEffect(() => {
+    if (!w) return;
+    if (ready.current && lastW.current === w) { if (at.current !== state.index) moveLens(state.index); return; }
+    // first layout, or the bar was resized (rotation, window change): snap the lens onto its tab
+    lastW.current = w;
+    const [l, r] = edges(state.index); L.value = l; R.value = r; ready.current = true; at.current = state.index;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.index, w]);
 
-  const lensStyle = useAnimatedStyle(() => ({ left: L.value, width: Math.max(0, R.value - L.value), transform: [{ scaleY: squash.value }] }));
+  const lensStyle = useAnimatedStyle(() => ({
+    left: L.value, width: Math.max(0, R.value - L.value),
+    transform: [{ scale: 1 + grab.value * 0.05 }],
+  }));
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: Math.max(insets.bottom, 10) }]}>
@@ -63,7 +98,6 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         {state.routes.map((route, i) => {
           const m = META[route.name];
           if (!m) return null;
-          const focused = state.index === i;
           if (route.name === 'camera') {
             return (
               <View key={route.key} style={styles.item}>
@@ -75,13 +109,17 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
             );
           }
           return (
-            // The lens only moves when the tab actually changes (on click/tap); hover just lifts the icon itself.
-            <Squish key={route.key} style={styles.item} scaleTo={0.9}
-              onPressIn={() => { if (focused) squash.value = withSequence(withSpring(0.9, { damping: 30, stiffness: 600 }), withSpring(1, { damping: 9, stiffness: 240 })); }}
-              onPress={() => { tap(); if (!focused) navigateToTab(route.key); }}>
-              <Ionicons name={focused ? m.on : m.off} size={21} color={focused ? c.text : c.text3} />
-              <Text style={{ fontFamily: focused ? F.sansSemi : F.sansMedium, fontSize: 10.5, color: focused ? c.text : c.text3 }}>{m.label}</Text>
-            </Squish>
+            <TabItem key={route.key} i={i} slot={slot} L={L} R={R} meta={m} c={c}
+              // pressing the tab you are already on lets the lens "swell" under the finger
+              onGrab={(down) => { if (state.index === i) grab.value = down ? withTiming(1, { duration: 90 }) : withSpring(0, GRAB); }}
+              onPress={() => {
+                tap();
+                if (state.index === i) return;
+                // start the lens now, then switch screens on the next frame: mounting a heavy screen (sky canvas, map)
+                // blocks the JS thread, and the lens spring must already be running on the UI thread by then
+                moveLens(i);
+                requestAnimationFrame(() => navigateToTab(route.key));
+              }} />
           );
         })}
       </Glass>
@@ -92,7 +130,8 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 export default function TabsLayout() {
   const { c } = useTheme();
   return (
-    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg } }}>
+    // freezeOnBlur: hidden tabs stop re-rendering (the tracker ticks every second), which keeps the visible screen smooth
+    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, freezeOnBlur: true, sceneStyle: { backgroundColor: c.bg } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="sky" />
       <Tabs.Screen name="camera" />
@@ -108,5 +147,6 @@ const styles = StyleSheet.create({
   shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 22, shadowOffset: { width: 0, height: 10 } },
   lens: { position: 'absolute', top: INSET, height: BAR_H - INSET * 2 },
   item: { flex: 1, height: BAR_H, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  layer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 2 },
   look: { width: 48, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
 });

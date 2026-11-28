@@ -1,48 +1,44 @@
 // Renders the Zenith mark to every icon/splash asset. Run: node scripts/build-brand.mjs
-// The mark: a pass rising over the horizon, a point where it is now, and its predicted path.
+// The mark: a "Z" drawn as one continuous pass across the sky, with a target ring marking the zenith at its top corner.
+// White on a warm orange gradient: the same orange that floods the screen in the launch animation.
+// Geometry is shared with src/components/Logo.tsx (1024 box); keep the numbers in sync.
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
 
-const INK = '#EDE7DB';
-const CLAY = '#D97757';
-const BG = '#0E0D0B';
+const WHITE = '#FFFFFF';
+const CORE = '#E4572B'; // the target's centre: the background orange showing through
+const G0 = '#FF9A5C', G1 = '#E4532A'; // icon gradient, top-left to bottom-right
 
-/**
- * Mark geometry inside a 1024 box, scaled by `s` around the centre: a pass across the sky.
- * Solid arc = where it has been, clay dot = where it is now, faint dashes = where it will go.
- * (Shared with src/components/Logo.tsx; keep the numbers in sync.)
- */
 export function geometry(s = 1) {
-  const k = (v, c = 512) => c + (v - c) * s;
-  const cx = k(600), cy = k(722), r = 400 * s, w = 34 * s;
-  const p = (deg) => [cx + r * Math.cos((deg * Math.PI) / 180), cy - r * Math.sin((deg * Math.PI) / 180)];
-  return { cx, cy, r, w, p, x1: k(150), x2: k(870), dotR: 46 * s, start: 180, now: 78, end: 44 };
+  const k = (v) => 512 + (v - 512) * s;
+  const L = k(280), R = k(744), T = k(310), B = k(714);
+  return { L, R, T, B, w: 60 * s, dotR: 52 * s, coreR: 20 * s, haloR: 88 * s, d: `M ${L} ${T} H ${R} L ${L} ${B} H ${R}` };
 }
-function mark({ s = 1, stroke = INK, dot = CLAY }) {
+
+function mark({ s = 1, ink = WHITE, core = CORE, withCore = true }) {
   const g = geometry(s);
-  const [ax, ay] = g.p(g.start), [nx, ny] = g.p(g.now), [ex, ey] = g.p(g.end);
   return `
-    <line x1="${g.x1}" y1="${g.cy}" x2="${g.x2}" y2="${g.cy}" stroke="${stroke}" stroke-width="${g.w}" stroke-linecap="round"/>
-    <path d="M ${ax} ${ay} A ${g.r} ${g.r} 0 0 1 ${nx} ${ny}" fill="none" stroke="${stroke}" stroke-width="${g.w}" stroke-linecap="round"/>
-    <path d="M ${nx} ${ny} A ${g.r} ${g.r} 0 0 1 ${ex} ${ey}" fill="none" stroke="${stroke}" stroke-opacity="0.38" stroke-width="${g.w * 0.62}" stroke-linecap="round" stroke-dasharray="${2 * s} ${58 * s}"/>
-    <circle cx="${nx}" cy="${ny}" r="${g.dotR}" fill="${dot}"/>`;
+    <path d="${g.d}" fill="none" stroke="${ink}" stroke-width="${g.w}" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${g.R}" cy="${g.T}" r="${g.haloR}" fill="none" stroke="${ink}" stroke-opacity="0.45" stroke-width="${9 * s}"/>
+    <circle cx="${g.R}" cy="${g.T}" r="${g.dotR}" fill="${ink}"/>
+    ${withCore ? `<circle cx="${g.R}" cy="${g.T}" r="${g.coreR}" fill="${core}"/>` : ''}`;
 }
 
-const svg = (body, bg) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">${bg ? `<rect width="1024" height="1024" fill="${bg}"/>` : ''}${body}</svg>`);
+const gradient = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${G0}"/><stop offset="1" stop-color="${G1}"/></linearGradient></defs>`;
+const svg = (body, bg = false, vb = '0 0 1024 1024', w = 1024, h = 1024) => Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${w}" height="${h}">${bg ? `${gradient}<rect x="-2000" y="-2000" width="5000" height="5000" fill="url(#g)"/>` : ''}${body}</svg>`);
+const asset = (name) => fileURLToPath(new URL(`../assets/${name}`, import.meta.url));
+const out = (name, buf, size = 1024) => sharp(buf).resize(size, size).png().toFile(asset(name));
 
-const out = (name, buf, size = 1024) => sharp(buf).resize(size, size).png().toFile(fileURLToPath(new URL(`../assets/${name}`, import.meta.url)));
-
-await out('icon.png', svg(mark({ s: 0.92 }), BG));
-await out('android-icon-background.png', svg('', BG));
-await out('android-icon-foreground.png', svg(mark({ s: 0.62 })));          // inside the adaptive-icon safe zone
-await out('android-icon-monochrome.png', svg(mark({ s: 0.62, stroke: '#FFFFFF', dot: '#FFFFFF' })));
-// Native splash: only the horizon, cropped to the same box the in-app launch animation uses (viewBox 120 270 800 480),
-// so the animation can trace the pass up from it seamlessly. Rendered at 800x480; app.json sets imageWidth 150.
+await out('icon.png', svg(mark({ s: 1.2 }), true));
+await out('android-icon-background.png', svg('', true));
+await out('android-icon-foreground.png', svg(mark({ s: 0.95 })));      // inside the adaptive-icon safe zone
+await out('android-icon-monochrome.png', svg(mark({ s: 0.95, withCore: false })));
+// Native splash: only the pen's starting dot, cropped to the same box the launch animation uses (viewBox 180 210 664 604), white
+// on transparent over the orange splash colour. The animation then draws the Z from that dot, so the hand-off is seamless.
 {
   const g = geometry(1);
-  const line = `<line x1="${g.x1}" y1="${g.cy}" x2="${g.x2}" y2="${g.cy}" stroke="${INK}" stroke-width="${g.w}" stroke-linecap="round"/>`;
-  const buf = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="120 270 800 480" width="800" height="480">${line}</svg>`);
-  await sharp(buf).png().toFile(fileURLToPath(new URL('../assets/splash-icon.png', import.meta.url)));
+  await sharp(svg(`<circle cx="${g.L}" cy="${g.T}" r="${g.w / 2}" fill="${WHITE}"/>`, false, '180 210 664 604', 664, 604)).png().toFile(asset('splash-icon.png'));
 }
-await out('favicon.png', svg(mark({ s: 1.05 }), BG), 64);
+await out('favicon.png', svg(mark({ s: 1.2 }), true), 64);
 console.log('brand assets written');

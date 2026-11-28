@@ -9,12 +9,24 @@ npx expo start        # scan the QR code with Expo Go (iOS / Android)
 
 ### Build an APK to install on your phone
 
-```bash
-npx eas-cli@latest login                                   # free Expo account
-npx eas-cli@latest build -p android --profile preview      # cloud build, gives a download link / QR
-```
+The repo builds its own APK on GitHub Actions ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)). No Expo account, no build queue.
 
-The `preview` profile in `eas.json` produces a sideloadable `.apk`. No API keys are needed anywhere in the app.
+1. Push to `main` (or open **Actions → Android APK → Run workflow**).
+2. When it finishes, download the **zenith-apk** artifact from the run page, unzip it and install the `.apk`.
+
+By default it builds **64-bit ARM only**, which covers practically every current phone and keeps the APK around a quarter of a universal build. Run the workflow manually to add `armeabi-v7a` (old 32-bit phones) or `x86_64` (emulators). Release APKs are signed with the debug key, which is fine for sideloading but not for the Play Store. No API keys are needed anywhere in the app.
+
+### In-app updates
+
+Every GitHub Actions build is also published as a **GitHub Release** (`build-<n>`) with the APK attached. Installed copies of the app check the latest release on launch (at most every 6 hours) and when you return to the app. When a newer build exists they show **Update available** with *Download & install*, *Remind me later* (24 hours) and *Skip this version*. Downloading shows progress, then Android's installer opens and installs the new APK over the old one. **Settings → Data → Check for updates** forces a check and ignores skip/remind.
+
+Things to know:
+
+- **The repository must be public**, because the app reads releases anonymously (`extra.updateRepo` in `app.config.js`).
+- **Install the first updater-enabled build by hand once.** Builds from before this feature can't update themselves. After that, updates install in place and keep your data.
+- Android asks once to **allow installs from Zenith** ("Install unknown apps"). Allow it, come back and tap *Install* again.
+- Updates install over the old app only because every build is signed with the same key and has a higher `versionCode` (the workflow run number, set in `app.config.js`). Keep both true.
+- The updater is Android-only and stays quiet in Expo Go and development builds (build number 0).
 
 ## Screens
 

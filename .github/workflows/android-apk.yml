@@ -1,0 +1,92 @@
+name: Android APK
+
+# Builds a sideloadable release APK on GitHub's runners (no EAS account or queue needed).
+# By default only 64-bit ARM is built (every phone from the last ~8 years). A universal APK carries four copies of
+# Skia / Hermes / React Native (arm64, arm32, x86, x86_64) and is ~4x larger; pick more ABIs only if you need them.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['python/**', '**.md']
+  workflow_dispatch:
+    inputs:
+      abis:
+        description: 'CPU architectures (comma separated: arm64-v8a, armeabi-v7a, x86_64, x86)'
+        default: 'arm64-v8a'
+      minify:
+        description: 'Shrink code and resources with R8 (smaller, but test the APK)'
+        type: boolean
+        default: false
+
+# Publishing a release needs write access to this repository's contents.
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+
+      # The app uses Continuous Native Generation: android/ is generated here, never committed.
+      # BUILD_NUMBER becomes the Android versionCode and the number the in-app updater compares (see app.config.js).
+      - run: npx expo prebuild --platform android --no-install
+        env:
+          CI: '1'
+          BUILD_NUMBER: ${{ github.run_number }}
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          ABIS: ${{ inputs.abis || 'arm64-v8a' }}
+          MINIFY: ${{ inputs.minify && 'true' || 'false' }}
+        run: |
+          ./gradlew assembleRelease \
+            -PreactNativeArchitectures="$ABIS" \
+            -Pandroid.enableMinifyInReleaseBuilds="$MINIFY" \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds="$MINIFY" \
+            --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/zenith-build-${{ github.run_number }}.apk"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zenith-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # Every build is also published as a GitHub Release tagged build-<n>. Installed apps look at the latest release, see a higher
+      # number than their own, and offer to download and install it over themselves.
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Zenith build ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message || 'Manual build' }}
+          files: dist/*.apk
+          make_latest: true

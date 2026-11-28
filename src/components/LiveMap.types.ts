@@ -15,6 +15,8 @@ export type LiveMapProps = {
   history?: (LatLon & { altFt?: number })[];
   /** where the selected object is going (sat ground track / plane projection) */
   ahead?: LatLon[];
+  /** planned route of the selected aircraft (great circle origin to destination) */
+  route?: { from: LatLon & { code: string }; to: LatLon & { code: string } } | null;
   style: MapStyle;
   c: Palette;
 };
@@ -37,6 +39,7 @@ export function toMapState(p: LiveMapProps): MapState {
     objects: p.objects.map((o) => ({ id: o.id, kind: o.kind, lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), track: o.track ?? null, sel: o.id === p.selectedId })),
     history: (p.history ?? []).map((h) => ({ lat: h.latitude, lon: h.longitude, color: altColor(h.altFt ?? 0) })),
     ahead: (p.ahead ?? []).map((a) => ({ lat: a.latitude, lon: a.longitude })),
+    route: p.route ? { from: { lat: p.route.from.latitude, lon: p.route.from.longitude, code: p.route.from.code }, to: { lat: p.route.to.latitude, lon: p.route.to.longitude, code: p.route.to.code } } : null,
     colors: { accent: p.c.accent, sat: p.c.sat, plane: p.c.plane, ahead: 'rgba(237,233,225,0.55)' },
   };
 }
