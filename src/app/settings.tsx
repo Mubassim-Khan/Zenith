@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Switch, TextInput, View } from 'react-native';
 import { Logo, Wordmark } from '@/components/Logo';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
-import { checkForUpdate, CURRENT_BUILD, type UpdateInfo } from '@/lib/updater';
+import { checkForUpdate, CURRENT_BUILD, CURRENT_VERSION, type UpdateInfo } from '@/lib/updater';
 import { BackBar, Button, Chip, Item, Row, Screen, Section, Segmented, T } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
 import { GROUPS, GroupId } from '@/lib/tle';
@@ -22,7 +22,7 @@ export default function Settings() {
   const checkNow = async () => {
     setUpdateMsg('Checking…');
     const r = await checkForUpdate(true);
-    if (r.status === 'available') { setUpdateMsg(`Build ${r.info.build} is available`); setUpdate(r.info); }
+    if (r.status === 'available') { setUpdateMsg(`Version ${r.info.version} is available`); setUpdate(r.info); }
     else if (r.status === 'error') setUpdateMsg(r.message);
     else setUpdateMsg(CURRENT_BUILD > 0 ? 'You are up to date' : 'Development build: no installed version to compare');
   };
@@ -109,7 +109,7 @@ export default function Settings() {
 
         <Section label="Data">
           <Item title="Refresh satellite data" sub={t.satStatus === 'error' ? t.satError ?? 'Failed' : `Orbit data ${t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} days`} old`} onPress={t.refresh} />
-          <Item title="Check for updates" sub={updateMsg ?? (CURRENT_BUILD > 0 ? `You have build ${CURRENT_BUILD}` : 'Development build')} onPress={checkNow} />
+          <Item title="Check for updates" sub={updateMsg ?? (CURRENT_BUILD > 0 ? `You have version ${CURRENT_VERSION}` : 'Development build')} onPress={checkNow} />
           <Item title="Replay the introduction" onPress={() => { setSettings({ onboarded: false }); router.replace('/onboarding'); }} />
           <Item title="Reset all settings" titleColor={c.bad} onPress={() => setSettings({ ...DEFAULTS, onboarded: true })} chevron={false} />
         </Section>

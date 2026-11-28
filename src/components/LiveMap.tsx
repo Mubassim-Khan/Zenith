@@ -1,6 +1,7 @@
 // Web: the same free MapLibre map page, hosted in an <iframe> and driven with postMessage.
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { markReady } from '@/lib/boot';
 import { mapHtml } from './map/mapHtml';
 import { toMapState, type LiveMapProps } from './LiveMap.types';
 
@@ -22,6 +23,7 @@ export function LiveMap(props: LiveMapProps) {
       try {
         const m = JSON.parse(e.data);
         if (m.type === 'ready') { ready.current = true; frame.current?.contentWindow?.postMessage(latest.current, '*'); }
+        else if (m.type === 'idle') markReady('map');
         else if (m.type === 'select') onSelect.current(m.id);
         else if (m.type === 'clear') onSelect.current(null);
       } catch { /* ignore */ }

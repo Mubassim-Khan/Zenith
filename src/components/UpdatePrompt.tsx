@@ -4,7 +4,7 @@ import { AppState, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'r
 import type { File } from 'expo-file-system';
 import { Button, Row } from '@/components/ui';
 import {
-  autoCheck, CURRENT_BUILD, downloadUpdate, fmtMB, installUpdate, skipUpdate, snoozeUpdate, type UpdateInfo,
+  autoCheck, CURRENT_VERSION, downloadUpdate, fmtMB, installUpdate, skipUpdate, snoozeUpdate, type UpdateInfo,
 } from '@/lib/updater';
 import { F, radius, space, useTheme } from '@/theme';
 
@@ -54,7 +54,7 @@ export function UpdatePrompt({ info, onClose }: { info: UpdateInfo; onClose: () 
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: F.serif, fontSize: 24, color: c.text }}>Update available</Text>
               <Text style={{ fontFamily: F.mono, fontSize: 11.5, color: c.text3 }}>
-                Build {info.build} · {info.sizeBytes ? fmtMB(info.sizeBytes) : 'APK'} · you have build {CURRENT_BUILD}
+                Version {info.version} · {info.sizeBytes ? fmtMB(info.sizeBytes) : 'APK'} · you have {CURRENT_VERSION || 'a dev build'}
               </Text>
             </View>
           </Row>

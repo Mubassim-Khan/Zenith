@@ -11,6 +11,7 @@ import { ViewFilter } from '@/components/ViewFilter';
 import { Button, tap } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
 import { useOrientation } from '@/hooks/orientation';
+import { useSmoothPose } from '@/hooks/useSmoothPose';
 import { useTracker } from '@/hooks/tracker';
 import { useTrail } from '@/hooks/useTrail';
 import { planeAt } from '@/lib/adsb';
@@ -45,6 +46,8 @@ export default function AR() {
   const [calib, setCalib] = useState(false);
   const [dragged, setDragged] = useState(false);
   const o = useOrientation(true, s.compassOffset);
+  // what the camera overlay actually uses: the sensor pose eased toward its latest value, so the overlay does not shake
+  const sm = useSmoothPose(o.heading, o.pitch, o.mode === 'sensors');
   const accent = c.accent;
 
   // ---- sky scene (stars, constellations, planets) for the overlay
@@ -101,7 +104,7 @@ export default function AR() {
   const trail = useTrail(trailObj, 600);
 
   // ---- camera pose and projection
-  const cam = useMemo(() => ({ heading: o.heading, pitch: o.pitch, hfov: s.fov, w: size.w, h: size.h }), [o.heading, o.pitch, s.fov, size]);
+  const cam = useMemo(() => ({ heading: sm.heading, pitch: sm.pitch, hfov: s.fov, w: size.w, h: size.h }), [sm.heading, sm.pitch, s.fov, size]);
   const vfov = vfovFor(s.fov, size.w, size.h);
   const color = target?.kind === 'sat' ? c.sat : target?.kind === 'air' ? c.plane : accent;
 
@@ -167,7 +170,7 @@ export default function AR() {
       {/* world-locked layer */}
       <View style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${rollDeg}deg` }] }]} pointerEvents="none">
         {scene ? (
-          <SkyCanvas transparent view={{ az: o.heading, alt: o.pitch, fov: s.fov, w: size.w, h: size.h, proj: 'rect' }} scene={scene} sunAlt={sunAlt}
+          <SkyCanvas transparent view={{ az: sm.heading, alt: sm.pitch, fov: s.fov, w: size.w, h: size.h, proj: 'rect' }} scene={scene} sunAlt={sunAlt}
             objects={t.objects} selectedId={target?.id} layers={{ ...s.layers, grid: false, milkyWay: s.layers.milkyWay && !perm?.granted }} c={c} mode={mode} trail={trail.sky} />
         ) : null}
         <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill}>

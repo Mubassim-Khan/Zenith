@@ -10,6 +10,7 @@ import { SkyCanvas } from '@/components/sky/SkyCanvas';
 import { ViewFilter } from '@/components/ViewFilter';
 import { Button, Row, T, Tag, tap } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
+import { markReady } from '@/lib/boot';
 import { useOrientation } from '@/hooks/orientation';
 import { useTracker, type Obj } from '@/hooks/tracker';
 import { useTrail } from '@/hooks/useTrail';
@@ -106,9 +107,11 @@ export default function Sky() {
     const step = () => {
       const v = viewRef.current, t = target.current;
       const da = wrap180(t.az - v.az), db = t.alt - v.alt, d = Math.hypot(da, db);
-      // dead zone + gentle gain: hand tremor (under ~0.3 degrees of error) is ignored entirely, real turns catch up smoothly
-      if (d > 0.3) {
-        const k = d > 30 ? 1 : clamp((d - 0.2) / 12, 0.03, 0.4);
+      // Gain grows with the square of the error: a degree of tremor barely moves the view, a real turn catches up quickly. It is
+      // continuous, so there is no threshold for the view to flicker across (a dead zone made it tick back and forth when
+      // the error hovered right at its edge).
+      if (d > 0.01) {
+        const k = d > 30 ? 1 : Math.min(0.4, (d / 6) ** 2);
         commit({ ...v, az: wrap360(v.az + da * k), alt: v.alt + db * k });
       }
       id = requestAnimationFrame(step);
@@ -168,6 +171,14 @@ export default function Sky() {
     return { sats, planes };
   }, [objects]);
 
+  // tell the launch animation this tab can draw: its scene is built (or there is no location to build one for)
+  const sceneReady = !!scene || t.locStatus !== 'loading';
+  useEffect(() => {
+    if (!sceneReady) return;
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => markReady('sky'))); // after the first frame has been laid out
+    return () => cancelAnimationFrame(id);
+  }, [sceneReady]);
+
   const centreConst = useMemo(() => {
     if (!scene) return null;
     let best: { d: number; name: string } | null = null;
@@ -187,7 +198,7 @@ export default function Sky() {
     <View style={[styles.fill, { backgroundColor: c.skyTop }]}>
       <GestureDetector gesture={gesture}>
         <View style={{ width, height: H }}>
-          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving} />
+          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving || (gyro && o.mode === 'sensors')} />
         </View>
       </GestureDetector>
 
@@ -196,7 +207,7 @@ export default function Sky() {
         <Row style={{ justifyContent: 'space-between', paddingHorizontal: space.lg }}>
           <View pointerEvents="none">
             <Text style={[styles.h, { color: '#EDE9E1' }]}>{centreConst ?? 'Sky'}</Text>
-            <Text style={[styles.sub, { color: 'rgba(237,233,225,0.6)' }]}>{cardinal(view.az)} {Math.round(view.az)}° · {Math.round(view.alt)}° up · {Math.round(view.fov)}° field</Text>
+            <Text style={[styles.sub, { color: 'rgba(237,233,225,0.6)' }]}>{cardinal(view.az)} {Math.round(view.az)}° · {Math.round(view.alt)}° up · {Math.round(view.fov)}° field{gyro && o.mode === 'sensors' ? ` · ${o.source === 'fused' ? 'gyro' : 'compass'}` : ''}</Text>
           </View>
           <Row gap={8}>
             <GlassIcon label="Point your phone" active={gyro} accent={c.accent} onPress={toggleGyro}>

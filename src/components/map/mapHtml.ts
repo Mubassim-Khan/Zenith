@@ -78,6 +78,7 @@ function gc(a, b, n) {
 const circle = (lat, lon, km) => { const pts = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * 2 * Math.PI;
   pts.push([lon + km / (111.32 * Math.cos(lat * Math.PI / 180)) * Math.sin(a), lat + km / 110.57 * Math.cos(a)]); } return pts; };
 
+let readySent = false;
 let building = false; // addSource() fires 'styledata' synchronously, which would re-enter this function half-built
 function ensureLayers() {
   if (building || !state || !map.isStyleLoaded() || map.getSource('objects')) return;
@@ -85,6 +86,9 @@ function ensureLayers() {
   try { addLayers(); } finally { building = false; }
   dirty = { me: true, objects: true, history: true, ahead: true, route: true };
   render();
+  // the page is loaded, the style is in and our layers are built: the app waits for this (not for every tile, which keep
+  // arriving in the background) before it leaves its launch screen
+  if (!readySent) { readySent = true; send({ type: 'idle' }); }
 }
 function addLayers() {
   const C = state.colors;

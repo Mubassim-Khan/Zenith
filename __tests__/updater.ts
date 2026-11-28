@@ -9,7 +9,7 @@ const stubs: Record<string, unknown> = {
     getItem: async (k: string) => store.get(k) ?? null,
     setItem: async (k: string, v: string) => { store.set(k, v); },
   } }),
-  'expo-constants': esm({ default: { expoConfig: { extra: { buildNumber: 10, updateRepo: 'o/r' } } } }),
+  'expo-constants': esm({ default: { expoConfig: { version: '1.0.10', extra: { buildNumber: 10, updateRepo: 'o/r' } } } }),
   'expo-file-system': esm({ File: class {}, Directory: class {}, Paths: { cache: '/tmp' } }),
   'expo-intent-launcher': esm({}),
   'react-native': esm({ Platform: { OS: 'android' } }),
@@ -33,6 +33,12 @@ const check = (name: string, got: unknown, want: unknown) => {
   const u = require('../src/lib/updater') as typeof import('../src/lib/updater');
   check('current build read from app config', u.CURRENT_BUILD, 10);
   check('auto updates enabled in a release build', u.autoUpdatesSupported(), true);
+
+  release = rel('v1.0.11');
+  const v = await u.checkForUpdate();
+  check('v<major>.<minor>.<n> tags work: build parsed', v.status === 'available' ? v.info.build : 0, 11);
+  check('v<major>.<minor>.<n> tags work: version shown', v.status === 'available' ? v.info.version : '', '1.0.11');
+  check('installed version is read from the app', u.CURRENT_VERSION, '1.0.10');
 
   release = rel('build-10');
   check('same build: up to date', (await u.checkForUpdate()).status, 'current');

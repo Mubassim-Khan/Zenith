@@ -13,10 +13,14 @@ import { Platform } from 'react-native';
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { buildNumber?: number; updateRepo?: string };
 export const CURRENT_BUILD = Number(extra.buildNumber ?? 0);
+/** e.g. "1.0.7" for an installed CI build */
+export const CURRENT_VERSION = Constants.expoConfig?.version ?? '';
 const REPO = extra.updateRepo ?? 'Mubassim-Khan/Zenith';
 
 export type UpdateInfo = {
   build: number;
+  /** shown to people: the release tag without its leading v, e.g. 1.0.8 */
+  version: string;
   name: string;
   notes: string;
   url: string;
@@ -55,7 +59,7 @@ export async function fetchLatest(): Promise<UpdateInfo | null> {
     const build = Number(String(r.tag_name ?? '').match(/(\d+)$/)?.[1]);
     const apk = (r.assets ?? []).find((a: any) => /\.apk$/i.test(a.name));
     if (!Number.isFinite(build) || !apk) return null;
-    return { build, name: r.name || `Build ${build}`, notes: cleanNotes(String(r.body ?? '')), url: apk.browser_download_url, sizeBytes: Number(apk.size ?? 0), publishedAt: r.published_at ?? '' };
+    return { build, version: String(r.tag_name).replace(/^v/i, ''), name: r.name || `Build ${build}`, notes: cleanNotes(String(r.body ?? '')), url: apk.browser_download_url, sizeBytes: Number(apk.size ?? 0), publishedAt: r.published_at ?? '' };
   } finally { clearTimeout(timer); }
 }
 

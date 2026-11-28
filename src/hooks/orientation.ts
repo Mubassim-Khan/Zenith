@@ -75,7 +75,7 @@ export function useOrientation(active: boolean, compassOffset: number): Orientat
       corrP: 0, corrN: 0, excite: 0, // evidence for each yaw sign
       prevDevP: null as number | null, prevDevN: null as number | null, prevCompass: null as number | null,
       yawOff: null as number | null, // compass − fused yaw, slowly tracked
-      pitchErr: [] as number[], pitchOk: false, pitchBad: false,
+      pitchErr: [] as number[], pitchOk: false, pitchBad: false, driftN: 0, // driftN: consecutive samples where fused pitch disagrees with gravity
       devAz: null as number | null,
       errEma: 0, errBad: 0, yawBad: false, // running check that the fused yaw really follows the compass
       votes: 0, voteN: 0, noRotSign: false, // learning the accelerometer's sign convention from the fused attitude
@@ -130,6 +130,12 @@ export function useOrientation(active: boolean, compassOffset: number): Orientat
                   if (sorted[12] < 12) fx.pitchOk = true; else fx.pitchBad = true;
                 }
               }
+              // ...and keep checking, at every pose: a platform whose rotation data is only right in some poses (say, near flat) would
+              // otherwise leave the view stuck, e.g. never reaching the zenith. On sustained disagreement, fall back to gravity + compass.
+              if (fx.pitchOk && sign.current !== 0) {
+                fx.driftN = Math.abs(rotPitch - g.pitch) > 20 ? fx.driftN + 1 : 0;
+                if (fx.driftN >= 6) { fx.pitchOk = false; fx.pitchBad = true; fx.yawSign = 0; fx.yawOff = null; fx.devAz = null; }
+              }
               if (fx.pitchOk) {
                 pitch = rotPitch;
                 if (Math.hypot(dp.e, dp.n) > 0.06) { // not looking straight up/down
@@ -144,7 +150,7 @@ export function useOrientation(active: boolean, compassOffset: number): Orientat
                       }
                     }
                     fx.prevDevP = azP; fx.prevDevN = azN; fx.prevCompass = fx.compass;
-                    if (fx.excite > 25 && Math.abs(fx.corrP - fx.corrN) > 40) fx.yawSign = fx.corrP > fx.corrN ? 1 : -1;
+                    if (fx.excite > 12 && Math.abs(fx.corrP - fx.corrN) > 20) fx.yawSign = fx.corrP > fx.corrN ? 1 : -1;
                   }
                   if (fx.yawSign !== 0) {
                     const az = wrap360(fx.yawSign === 1 ? azP : azN);

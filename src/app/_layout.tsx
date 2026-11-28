@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BRAND, LaunchIntro } from '@/components/Logo';
 import { UpdateGate } from '@/components/UpdatePrompt';
+import { markReady, useBoot } from '@/lib/boot';
 import { AstroProvider } from '@/hooks/astro';
 import { TrackerProvider, useTracker } from '@/hooks/tracker';
 import { configureNotifications } from '@/lib/reminders';
@@ -28,7 +29,11 @@ LogBox.ignoreLogs(['Received `false` for a non-boolean attribute']);
 /** The launch animation, kept on screen until the data behind it has loaded (see LaunchIntro for the time limits). */
 function Boot({ onDone }: { onDone: () => void }) {
   const t = useTracker();
-  return <LaunchIntro ready={t.bootReady} onDone={onDone} />;
+  const b = useBoot();
+  const settings = useSettings();
+  // data loaded AND the Sky and Map tabs ready behind the animation (before onboarding those tabs are not mounted yet)
+  const ready = t.bootReady && (!settings.onboarded || (b.sky && b.map));
+  return <LaunchIntro ready={ready} onDone={onDone} />;
 }
 
 function Shell() {
@@ -62,7 +67,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready && introDone && !settings.onboarded && path !== '/onboarding') router.replace('/onboarding');
   }, [ready, introDone, settings.onboarded, path, router]);
-  const finishIntro = useCallback(() => setIntroDone(true), []);
+  const finishIntro = useCallback(() => { markReady('introDone'); setIntroDone(true); }, []);
 
   // same orange as the native splash and the launch animation, so nothing flashes while fonts and settings load
   if (!ready) return <View style={{ flex: 1, backgroundColor: BRAND }} />;

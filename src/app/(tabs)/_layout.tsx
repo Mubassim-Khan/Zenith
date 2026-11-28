@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glass, Squish } from '@/components/glass';
+import { useBoot } from '@/lib/boot';
 import { tap } from '@/components/ui';
 import { F, useTheme } from '@/theme';
 
@@ -129,9 +130,12 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 
 export default function TabsLayout() {
   const { c } = useTheme();
+  const { introDone } = useBoot();
   return (
-    // freezeOnBlur: hidden tabs stop re-rendering (the tracker ticks every second), which keeps the visible screen smooth
-    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, freezeOnBlur: true, sceneStyle: { backgroundColor: c.bg } }}>
+    // lazy: false mounts every tab at launch (behind the intro animation) so the first visit to Sky or Map is instant.
+    // freezeOnBlur then stops hidden tabs re-rendering (the tracker ticks every second); it is switched on only once the intro is
+    // done, because a tab frozen at mount would not render at all.
+    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, lazy: false, freezeOnBlur: introDone, sceneStyle: { backgroundColor: c.bg } }}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="sky" />
       <Tabs.Screen name="camera" />

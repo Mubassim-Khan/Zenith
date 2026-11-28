@@ -50,6 +50,11 @@ jobs:
       - run: npm ci
 
       # The app uses Continuous Native Generation: android/ is generated here, never committed.
+      # Human-readable version: the major.minor from app.json plus the run number, e.g. 1.0.7 (release name, tag and APK name).
+      - name: Work out the version
+        id: version
+        run: echo "v=$(node -p "require('./app.json').expo.version.split('.').slice(0,2).join('.')").${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       # BUILD_NUMBER becomes the Android versionCode and the number the in-app updater compares (see app.config.js).
       - run: npx expo prebuild --platform android --no-install
         env:
@@ -72,7 +77,7 @@ jobs:
       - name: Name the APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/zenith-build-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/zenith-v${{ steps.version.outputs.v }}.apk"
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
@@ -82,14 +87,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Every build is also published as a GitHub Release tagged build-<n>. Installed apps look at the latest release, see a higher
+      # Every build is also published as a GitHub Release tagged v<major>.<minor>.<run number>. Installed apps look at the latest release, see a higher
       # number than their own, and offer to download and install it over themselves.
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
+          tag_name: v${{ steps.version.outputs.v }}
           target_commitish: ${{ github.sha }}
-          name: Zenith build ${{ github.run_number }}
+          name: Zenith v${{ steps.version.outputs.v }}
           body: ${{ github.event.head_commit.message || 'Manual build' }}
           files: dist/*.apk
           make_latest: true

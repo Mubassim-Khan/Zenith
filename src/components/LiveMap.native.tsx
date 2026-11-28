@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { markReady } from '@/lib/boot';
 import { mapHtml } from './map/mapHtml';
 import { toMapState, type LiveMapProps } from './LiveMap.types';
 
@@ -30,6 +31,7 @@ export function LiveMap(props: LiveMapProps) {
     try {
       const m = JSON.parse(e.nativeEvent.data);
       if (m.type === 'ready') { ready.current = true; push(true); }
+      else if (m.type === 'idle') markReady('map');
       else if (m.type === 'select') props.onSelect(m.id);
       else if (m.type === 'clear') props.onSelect(null);
     } catch { /* ignore */ }
@@ -37,7 +39,7 @@ export function LiveMap(props: LiveMapProps) {
 
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: '#0B0B0A' }]}>
-      <WV ref={ref} source={{ html, baseUrl: 'https://localhost/' }} originWhitelist={['*']} onMessage={onMessage}
+      <WV ref={ref} source={{ html, baseUrl: 'https://localhost/' }} originWhitelist={['*']} onMessage={onMessage} onError={() => markReady('map')} onHttpError={() => markReady('map')}
         style={{ flex: 1, backgroundColor: '#0B0B0A' }} javaScriptEnabled domStorageEnabled
         scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false} />
     </View>
