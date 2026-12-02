@@ -12,10 +12,12 @@ export const MAPLIBRE_VERSION = '5.6.0';
 export type MapState = {
   style: 'minimal' | 'satellite' | 'light';
   observer: { lat: number; lon: number } | null;
+  scope: 'world' | 'nearby';
   objects: { id: string; kind: 'sat' | 'air'; lat: number; lon: number; track: number | null; sel: boolean }[];
+  world: { id: string; lat: number; lon: number; sel: boolean }[];
   history: { lat: number; lon: number; color: string }[];
   ahead: { lat: number; lon: number }[];
-  route: { from: { lat: number; lon: number; code: string }; to: { lat: number; lon: number; code: string } } | null;
+  route: { from: { lat: number; lon: number; code: string }; to: { lat: number; lon: number; code: string }; flown: boolean } | null;
   colors: { accent: string; sat: string; plane: string; ahead: string };
 };
 
@@ -43,7 +45,7 @@ const STYLES = {
       attribution: 'Sentinel-2 cloudless by <a href="https://s2maps.eu">EOX</a> (Copernicus Sentinel data)' } },
     layers: [{ id: 's2', type: 'raster', source: 's2' }] },
 };
-let state = null, styleName = null, centred = false;
+let state = null, styleName = null, centred = false, scopeName = null;
 // Phones report a 3x pixel ratio; rendering the map at 2x is visually identical and ~2x cheaper on the GPU.
 const map = new maplibregl.Map({ container: 'map', style: STYLES.minimal, center: [50, 25], zoom: 3,
   attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false, maxPitch: 0, renderWorldCopies: false,
@@ -84,7 +86,7 @@ function ensureLayers() {
   if (building || !state || !map.isStyleLoaded() || map.getSource('objects')) return;
   building = true;
   try { addLayers(); } finally { building = false; }
-  dirty = { me: true, objects: true, history: true, ahead: true, route: true };
+  dirty = { me: true, objects: true, world: true, history: true, ahead: true, route: true };
   render();
   // the page is loaded, the style is in and our layers are built: the app waits for this (not for every tile, which keep
   // arriving in the background) before it leaves its launch screen
@@ -98,12 +100,16 @@ function addLayers() {
   map.addSource('ahead', { type: 'geojson', data: empty() });
   map.addSource('route', { type: 'geojson', data: empty() });
   map.addSource('objects', { type: 'geojson', data: empty() });
+  map.addSource('world', { type: 'geojson', data: empty() });
   map.addLayer({ id: 'me-area', type: 'fill', source: 'me', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': C.accent, 'fill-opacity': 0.06 } });
   map.addLayer({ id: 'me-edge', type: 'line', source: 'me', filter: ['==', '$type', 'Polygon'], paint: { 'line-color': C.accent, 'line-opacity': 0.45, 'line-width': 1 } });
   map.addLayer({ id: 'route-behind', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'behind'], paint: { 'line-color': 'rgba(237,233,225,0.35)', 'line-width': 1.4, 'line-dasharray': [1, 2.5] } });
   map.addLayer({ id: 'route-ahead', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'ahead'], paint: { 'line-color': C.accent, 'line-width': 2, 'line-opacity': 0.9, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'ahead', type: 'line', source: 'ahead', paint: { 'line-color': C.ahead, 'line-width': 1.5, 'line-dasharray': [2, 3] } });
   map.addLayer({ id: 'history', type: 'line', source: 'history', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3 } });
+  map.addLayer({ id: 'world-sats', type: 'circle', source: 'world',
+    paint: { 'circle-color': C.sat, 'circle-opacity': 0.9, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['case', ['get', 'sel'], 7, 2.2], 4, ['case', ['get', 'sel'], 7, 3.5], 7, ['case', ['get', 'sel'], 7, 4.5]],
+      'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 0.6], 'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.55)'] } });
   map.addLayer({ id: 'sats', type: 'circle', source: 'objects', filter: ['==', ['get', 'kind'], 'sat'],
     paint: { 'circle-color': C.sat, 'circle-radius': ['case', ['get', 'sel'], 7, 4.5], 'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 1.2],
       'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.6)'] } });
@@ -115,7 +121,7 @@ function addLayers() {
 }
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 // The app sends only the parts that changed ({objects}, {history}, ...); each part maps to one GeoJSON source.
-let dirty = { me: true, objects: true, history: true, ahead: true, route: true };
+let dirty = { me: true, objects: true, world: true, history: true, ahead: true, route: true };
 let aptMarkers = [], aptKey = '';
 function render() {
   if (!state || !map.getSource('objects')) return;
@@ -125,6 +131,8 @@ function render() {
     { type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(o.lat, o.lon, 45)] } }] : [] });
   if (dirty.objects) map.getSource('objects').setData({ type: 'FeatureCollection', features: state.objects.map((x) => ({ type: 'Feature',
     properties: { id: x.id, kind: x.kind, track: x.track || 0, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
+  if (dirty.world) map.getSource('world').setData({ type: 'FeatureCollection', features: (state.world || []).map((x) => ({ type: 'Feature',
+    properties: { id: x.id, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
   if (dirty.history) {
     const h = state.history, segs = [];
     for (let i = 1; i < h.length; i++) segs.push({ type: 'Feature', properties: { color: h[i].color }, geometry: { type: 'LineString', coordinates: [[h[i - 1].lon, h[i - 1].lat], [h[i].lon, h[i].lat]] } });
@@ -144,23 +152,29 @@ function render() {
     }
     if (R && sel) {
       const here = { lat: sel.lat, lon: sel.lon };
-      feats.push({ type: 'Feature', properties: { k: 'behind' }, geometry: { type: 'LineString', coordinates: gc(R.from, here, 48) } });
+      if (!R.flown) feats.push({ type: 'Feature', properties: { k: 'behind' }, geometry: { type: 'LineString', coordinates: gc(R.from, here, 48) } });
       feats.push({ type: 'Feature', properties: { k: 'ahead' }, geometry: { type: 'LineString', coordinates: gc(here, R.to, 64) } });
     }
     map.getSource('route').setData({ type: 'FeatureCollection', features: feats });
   }
-  dirty = { me: false, objects: false, history: false, ahead: false, route: false };
+  dirty = { me: false, objects: false, world: false, history: false, ahead: false, route: false };
 }
 window.update = (s) => {
   const p = typeof s === 'string' ? JSON.parse(s) : s;
-  state = Object.assign(state || { style: 'minimal', observer: null, objects: [], history: [], ahead: [], route: null, colors: p.colors }, p);
+  state = Object.assign(state || { style: 'minimal', scope: 'nearby', observer: null, objects: [], world: [], history: [], ahead: [], route: null, colors: p.colors }, p);
   if ('observer' in p) dirty.me = true;
   if ('objects' in p) dirty.objects = true;
+  if ('world' in p) dirty.world = true;
   if ('history' in p) dirty.history = true;
   if ('ahead' in p) dirty.ahead = true;
   if ('route' in p) dirty.route = true;
   if ('style' in p && state.style !== styleName) { styleName = state.style; if (map.getSource('objects') || styleName !== 'minimal') map.setStyle(STYLES[styleName]); }
-  if (!centred && state.observer) { centred = true; map.jumpTo({ center: [state.observer.lon, state.observer.lat], zoom: 6 }); }
+  if (!centred && state.observer) { centred = true; scopeName = state.scope; map.jumpTo({ center: [state.observer.lon, state.observer.lat], zoom: state.scope === 'world' ? 1.6 : 6 }); }
+  else if (centred && state.scope !== scopeName) {
+    scopeName = state.scope;
+    const c = state.observer ? [state.observer.lon, state.observer.lat] : map.getCenter();
+    map.easeTo({ center: c, zoom: state.scope === 'world' ? 1.6 : 6, duration: 700 });
+  }
   ensureLayers(); render();
 };
 map.on('styledata', () => ensureLayers());
@@ -168,7 +182,7 @@ map.on('styledata', () => ensureLayers());
 map.on('load', () => ensureLayers());
 map.on('idle', () => { if (!map.getSource('objects')) ensureLayers(); });
 map.on('click', (e) => {
-  const f = map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['planes', 'sats'].filter((l) => map.getLayer(l)) });
+  const f = map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['planes', 'sats', 'world-sats'].filter((l) => map.getLayer(l)) });
   send(f.length ? { type: 'select', id: f[0].properties.id } : { type: 'clear' });
 });
 window.addEventListener('message', (e) => { try { const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; if (d && d.objects) window.update(d); } catch (_) {} });

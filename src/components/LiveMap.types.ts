@@ -9,6 +9,9 @@ export type LatLon = { latitude: number; longitude: number };
 export type LiveMapProps = {
   observer: Observer | null;
   objects: Obj[];
+  /** satellites anywhere on Earth (the Map tab's "Worldwide" mode); drawn as a lighter layer, refreshed every few seconds */
+  world?: Obj[];
+  scope: 'world' | 'nearby';
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** where the selected object has been (aircraft trail, with altitude in ft) */
@@ -17,6 +20,8 @@ export type LiveMapProps = {
   ahead?: LatLon[];
   /** planned route of the selected aircraft (great circle origin to destination) */
   route?: { from: LatLon & { code: string }; to: LatLon & { code: string } } | null;
+  /** `history` is the real flown track from take-off, so the map draws it instead of a straight line from the origin */
+  flown?: boolean;
   style: MapStyle;
   c: Palette;
 };
@@ -36,10 +41,12 @@ export function toMapState(p: LiveMapProps): MapState {
   return {
     style: p.style,
     observer: p.observer ? { lat: p.observer.lat, lon: p.observer.lon } : null,
+    scope: p.scope,
     objects: p.objects.map((o) => ({ id: o.id, kind: o.kind, lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), track: o.track ?? null, sel: o.id === p.selectedId })),
+    world: (p.world ?? []).map((o) => ({ id: o.id, lat: +o.lat.toFixed(3), lon: +o.lon.toFixed(3), sel: o.id === p.selectedId })),
     history: (p.history ?? []).map((h) => ({ lat: h.latitude, lon: h.longitude, color: altColor(h.altFt ?? 0) })),
     ahead: (p.ahead ?? []).map((a) => ({ lat: a.latitude, lon: a.longitude })),
-    route: p.route ? { from: { lat: p.route.from.latitude, lon: p.route.from.longitude, code: p.route.from.code }, to: { lat: p.route.to.latitude, lon: p.route.to.longitude, code: p.route.to.code } } : null,
+    route: p.route ? { from: { lat: p.route.from.latitude, lon: p.route.from.longitude, code: p.route.from.code }, to: { lat: p.route.to.latitude, lon: p.route.to.longitude, code: p.route.to.code }, flown: !!p.flown } : null,
     colors: { accent: p.c.accent, sat: p.c.sat, plane: p.c.plane, ahead: 'rgba(237,233,225,0.55)' },
   };
 }

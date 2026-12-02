@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import type { GroupId } from '@/lib/tle';
 import type { Units } from '@/lib/format';
 
@@ -31,6 +32,12 @@ export type Settings = {
   manualLocation: { lat: number; lon: number } | null;
   reminderMinutes: number;
   reminders: Record<string, string>; // pass id -> notification id
+  /** how hard phone-pointing mode smooths the sensors */
+  gyroSmoothing: 'responsive' | 'balanced' | 'steady';
+  /** Map tab: every satellite on Earth, or only those above your horizon */
+  mapScope: 'world' | 'nearby';
+  mapFilter: 'air' | 'sat' | 'all';
+  mapStyle: 'minimal' | 'satellite' | 'light';
 };
 
 export const DEFAULTS: Settings = {
@@ -49,28 +56,74 @@ export const DEFAULTS: Settings = {
   manualLocation: null,
   reminderMinutes: 10,
   reminders: {},
+  gyroSmoothing: 'balanced',
+  mapScope: 'world',
+  mapFilter: 'all',
+  mapStyle: 'minimal',
 };
 
 const KEY = 'zenith:settings:v1';
 let state: Settings = DEFAULTS;
 let hydrated = false;
+let hydrating: Promise<void> | null = null;
+let dirty = false; // a change was made before the stored copy finished loading
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export async function hydrateSettings() {
-  try {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw); state = { ...DEFAULTS, ...p, layers: { ...DEFAULTS.layers, ...(p.layers ?? {}) }, sky: { ...DEFAULT_SKY, ...(p.sky ?? {}) } }; }
-  } catch { /* first run */ }
-  hydrated = true;
-  emit();
+/** Saved values win over defaults; unknown/invalid saved values are dropped so a bad write can't brick the app. */
+function merge(p: any): Settings {
+  if (!p || typeof p !== 'object') return DEFAULTS;
+  const out: any = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+    const v = p[k];
+    if (v === undefined) continue;
+    const d = DEFAULTS[k] as unknown;
+    if (d !== null && typeof d === 'object' && !Array.isArray(d)) out[k] = v && typeof v === 'object' ? { ...(d as object), ...v } : d;
+    else if (d === null || typeof d === typeof v || (Array.isArray(d) && Array.isArray(v))) out[k] = v;
+  }
+  return out;
+}
+
+/** Loads the saved settings once (later calls share the same promise, so a second call can never roll back a change). */
+export function hydrateSettings() {
+  if (!hydrating) {
+    hydrating = (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(KEY);
+        // anything changed during the load is applied on top of what was saved, not thrown away
+        if (raw) state = dirty ? { ...merge(JSON.parse(raw)), ...pending } : merge(JSON.parse(raw));
+      } catch { /* first run or unreadable: keep defaults */ }
+      hydrated = true;
+      if (dirty) persist(true);
+      emit();
+    })();
+  }
+  return hydrating;
 }
 
 export const isHydrated = () => hydrated;
 
+// Writes are coalesced (a burst of taps is one write) and flushed when the app goes to the background, so nothing is lost
+// when Android kills the process. Before hydration nothing is written: that would overwrite the saved copy with defaults.
+let pending: Partial<Settings> = {};
+let timer: ReturnType<typeof setTimeout> | null = null;
+let writing: Promise<void> = Promise.resolve();
+function persist(now = false) {
+  if (!hydrated) return;
+  if (timer) { clearTimeout(timer); timer = null; }
+  const write = () => {
+    timer = null;
+    const json = JSON.stringify(state);
+    writing = writing.then(() => AsyncStorage.setItem(KEY, json)).catch(() => {});
+  };
+  if (now) write(); else timer = setTimeout(write, 250);
+}
+AppState.addEventListener('change', (s) => { if (s !== 'active' && timer) persist(true); });
+
 export function setSettings(patch: Partial<Settings>) {
   state = { ...state, ...patch };
-  AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
+  if (!hydrated) { dirty = true; pending = { ...pending, ...patch }; }
+  persist();
   emit();
 }
 

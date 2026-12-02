@@ -1,6 +1,6 @@
 /**
- * In-app updates for the sideloaded Android APK. GitHub Actions publishes every build as a GitHub Release tagged `build-<n>`
- * with the APK attached (see .github/workflows/android-apk.yml). The app asks GitHub for the latest release, compares its
+ * In-app updates for the sideloaded Android APK. GitHub Actions publishes every build as a GitHub Release tagged `v<major>.<minor>.<n>`
+ * with the APK and a small latest.json manifest attached (see .github/workflows/android-apk.yml). The app asks GitHub for the latest release, compares its
  * number with the build it is running, and offers: download and install / remind me later / skip this version.
  * Android installs the new APK over the old one as long as it has the same signature and a higher versionCode, both of
  * which the workflow guarantees.
@@ -46,20 +46,66 @@ export const autoUpdatesSupported = () => Platform.OS === 'android' && !__DEV__ 
 /** Release notes come from the commit message: drop the co-author and tool-attribution trailer lines. */
 const cleanNotes = (body: string) => body.split(/\r?\n/).filter((l) => !/^(co-authored-by|🤖)/i.test(l.trim())).join('\n').trim();
 
+const buildOf = (tag: string) => Number(String(tag ?? '').match(/(\d+)$/)?.[1]);
+
+/**
+ * 1) `latest.json`, a small manifest the release workflow attaches to every release. It is served from GitHub's download
+ *    CDN, which has no API rate limit. (The REST API allows only 60 anonymous requests an hour per IP address, and mobile
+ *    carriers put thousands of phones behind one address, so it was failing for most people.)
+ */
+async function viaManifest(signal: AbortSignal): Promise<UpdateInfo | null | undefined> {
+  const res = await fetch(`https://github.com/${REPO}/releases/latest/download/latest.json`, { signal, headers: { Accept: 'application/json' } });
+  if (res.status === 404) return undefined; // release made before the manifest existed: try the next source
+  if (!res.ok) throw new Error(`GitHub responded ${res.status}`);
+  const m = await res.json();
+  const build = Number(m.build ?? buildOf(m.tag));
+  if (!Number.isFinite(build) || !m.apk) return null;
+  const tag = String(m.tag ?? `v${m.version}`);
+  return {
+    build, version: String(m.version ?? tag.replace(/^v/i, '')), name: String(m.name ?? `Zenith ${tag}`), notes: cleanNotes(String(m.notes ?? '')),
+    url: String(m.url ?? `https://github.com/${REPO}/releases/download/${tag}/${m.apk}`), sizeBytes: Number(m.size ?? 0), publishedAt: String(m.publishedAt ?? ''),
+  };
+}
+
+/** 2) The REST API (has the release notes; rate limited). */
+async function viaApi(signal: AbortSignal): Promise<UpdateInfo | null> {
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal, headers: { Accept: 'application/vnd.github+json' } });
+  if (res.status === 404) throw new Error('Update source not reachable. The GitHub repository must be public, with at least one release.');
+  if (res.status === 403 || res.status === 429) throw new RateLimited();
+  if (!res.ok) throw new Error(`GitHub responded ${res.status}`);
+  const r = await res.json();
+  const build = buildOf(r.tag_name);
+  const apk = (r.assets ?? []).find((a: any) => /\.apk$/i.test(a.name));
+  if (!Number.isFinite(build) || !apk) return null;
+  return { build, version: String(r.tag_name).replace(/^v/i, ''), name: r.name || `Build ${build}`, notes: cleanNotes(String(r.body ?? '')), url: apk.browser_download_url, sizeBytes: Number(apk.size ?? 0), publishedAt: r.published_at ?? '' };
+}
+
+/** 3) Last resort when the API is rate limited: github.com/<repo>/releases/latest redirects to the newest tag. */
+async function viaRedirect(signal: AbortSignal): Promise<UpdateInfo | null> {
+  const res = await fetch(`https://github.com/${REPO}/releases/latest`, { method: 'HEAD', signal });
+  const tag = decodeURIComponent((res.url ?? '').match(/\/releases\/tag\/([^/?#]+)/)?.[1] ?? '');
+  const build = buildOf(tag);
+  if (!tag || !Number.isFinite(build)) throw new Error('Could not read the latest release from GitHub.');
+  return { build, version: tag.replace(/^v/i, ''), name: `Zenith ${tag}`, notes: '', url: `https://github.com/${REPO}/releases/download/${tag}/zenith-${tag}.apk`, sizeBytes: 0, publishedAt: '' };
+}
+
+class RateLimited extends Error { constructor() { super('GitHub is rate-limiting update checks right now. Try again later.'); } }
+
 export async function fetchLatest(): Promise<UpdateInfo | null> {
   if (!REPO) throw new Error('No update source is configured');
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 10_000);
+  const timer = setTimeout(() => ctl.abort(), 15_000);
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
-    if (res.status === 404) throw new Error('Update source not reachable. The GitHub repository must be public, with at least one release.');
-    if (res.status === 403) throw new Error('GitHub is rate-limiting update checks right now. Try again later.');
-    if (!res.ok) throw new Error(`GitHub responded ${res.status}`);
-    const r = await res.json();
-    const build = Number(String(r.tag_name ?? '').match(/(\d+)$/)?.[1]);
-    const apk = (r.assets ?? []).find((a: any) => /\.apk$/i.test(a.name));
-    if (!Number.isFinite(build) || !apk) return null;
-    return { build, version: String(r.tag_name).replace(/^v/i, ''), name: r.name || `Build ${build}`, notes: cleanNotes(String(r.body ?? '')), url: apk.browser_download_url, sizeBytes: Number(apk.size ?? 0), publishedAt: r.published_at ?? '' };
+    try {
+      const m = await viaManifest(ctl.signal);
+      if (m !== undefined) return m;
+    } catch (e: any) { if (e?.name === 'AbortError') throw e; /* fall through to the API */ }
+    try {
+      return await viaApi(ctl.signal);
+    } catch (e) {
+      if (!(e instanceof RateLimited)) throw e;
+      try { return await viaRedirect(ctl.signal); } catch { throw e; }
+    }
   } finally { clearTimeout(timer); }
 }
 

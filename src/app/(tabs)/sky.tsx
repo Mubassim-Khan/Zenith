@@ -51,7 +51,7 @@ export default function Sky() {
   const [pick, setPick] = useState<Pick | null>(null);
   const [showLayers, setShowLayers] = useState(false);
   const [gyro, setGyro] = useState(false);
-  const o = useOrientation(gyro, s.compassOffset);
+  const o = useOrientation(gyro, s.compassOffset, s.gyroSmoothing);
   // read the latest settings at tap time, not this render's copy: two quick taps would otherwise overwrite each other
   const setSky = (patch: Partial<SkyOptions>) => setSettings({ sky: { ...getSettings().sky, ...patch } });
   const flipLayer = (k: keyof ReturnType<typeof useSettings>['layers']) => { const l = getSettings().layers; setSettings({ layers: { ...l, [k]: !l[k] } }); };
@@ -97,28 +97,27 @@ export default function Sky() {
   }, []);
   useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
 
-  // Phone-pointing mode. Sensor readings jitter by a degree or two, which at ~6 px/° reads as shaking. So the sensors only set
-  // a target, and the view eases towards it every frame: tiny differences are damped almost completely, real turns follow fast.
-  const target = useRef({ az: 180, alt: 55 });
-  useEffect(() => { if (gyro && o.mode === 'sensors') target.current = { az: o.heading, alt: clamp(o.pitch, -90, 90) }; }, [gyro, o.heading, o.pitch, o.mode]);
+  // Phone-pointing mode. The orientation hook has already removed hand tremor (one-euro filter) and keeps its latest pose in a
+  // ref; this loop reads it once per display frame and eases the view a little to interpolate between sensor samples. Only a
+  // frame whose view actually changed re-renders, so a phone held still costs nothing.
+  const getPose = o.getPose;
   useEffect(() => {
     if (!gyro || o.mode !== 'sensors') return;
     let id = 0;
     const step = () => {
-      const v = viewRef.current, t = target.current;
-      const da = wrap180(t.az - v.az), db = t.alt - v.alt, d = Math.hypot(da, db);
-      // Gain grows with the square of the error: a degree of tremor barely moves the view, a real turn catches up quickly. It is
-      // continuous, so there is no threshold for the view to flicker across (a dead zone made it tick back and forth when
-      // the error hovered right at its edge).
-      if (d > 0.01) {
-        const k = d > 30 ? 1 : Math.min(0.4, (d / 6) ** 2);
+      const v = viewRef.current, p = getPose();
+      const da = wrap180(p.heading - v.az), db = clamp(p.pitch, -90, 90) - v.alt;
+      if (Math.abs(da) > 0.03 || Math.abs(db) > 0.03) {
+        const k = Math.abs(da) > 45 || Math.abs(db) > 45 ? 1 : 0.45;
+        // a lighter frame while turning; the full one (glow, faint stars, Milky Way) returns as soon as the phone rests
+        if (Math.abs(da) > 0.3 || Math.abs(db) > 0.3) bumpMoving();
         commit({ ...v, az: wrap360(v.az + da * k), alt: v.alt + db * k });
       }
       id = requestAnimationFrame(step);
     };
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
-  }, [gyro, o.mode, commit]);
+  }, [gyro, o.mode, commit, getPose, bumpMoving]);
   // a wide-ish field (80°) keeps the view calm: at the camera's own ~63° every degree of hand movement is 25% bigger on screen
   const toggleGyro = () => {
     tap();
@@ -198,7 +197,7 @@ export default function Sky() {
     <View style={[styles.fill, { backgroundColor: c.skyTop }]}>
       <GestureDetector gesture={gesture}>
         <View style={{ width, height: H }}>
-          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving || (gyro && o.mode === 'sensors')} />
+          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving} />
         </View>
       </GestureDetector>
 

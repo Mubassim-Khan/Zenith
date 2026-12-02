@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { StyleSheet, Switch, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { Logo, Wordmark } from '@/components/Logo';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { checkForUpdate, CURRENT_BUILD, CURRENT_VERSION, type UpdateInfo } from '@/lib/updater';
-import { BackBar, Button, Chip, Item, Row, Screen, Section, Segmented, T } from '@/components/ui';
+import { BackBar, Button, Chip, Item, Row, Screen, Section, Segmented, T, Toggle } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
 import { GROUPS, GroupId } from '@/lib/tle';
-import { DEFAULTS, setSettings, useSettings } from '@/store/settings';
+import { DEFAULTS, getSettings, setSettings, useSettings } from '@/store/settings';
 import { F, radius, space, useTheme } from '@/theme';
 
 export default function Settings() {
@@ -33,12 +33,13 @@ export default function Settings() {
     if (!isFinite(a) || !isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) { setErr('Latitude −90…90, longitude −180…180.'); return; }
     setErr(null); setSettings({ manualLocation: { lat: a, lon: b } });
   };
+  // read the store at tap time (not this render's copy), so quick taps on several chips all count
   const toggleGroup = (g: GroupId) => {
-    const has = s.groups.includes(g);
-    if (has && s.groups.length === 1) return;
-    setSettings({ groups: has ? s.groups.filter((x) => x !== g) : [...s.groups, g] });
+    const cur = getSettings().groups;
+    const has = cur.includes(g);
+    if (has && cur.length === 1) return;
+    setSettings({ groups: has ? cur.filter((x) => x !== g) : [...cur, g] });
   };
-  const Box = ({ children }: { children: React.ReactNode }) => <View style={{ padding: space.lg, gap: space.md }}>{children}</View>;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -75,18 +76,26 @@ export default function Settings() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {GROUPS.map((g) => <Chip key={g.id} label={g.label} active={s.groups.includes(g.id)} onPress={() => toggleGroup(g.id)} />)}
             </View>
+            <T v="small">On the map, show</T>
+            <Segmented value={s.mapScope} onChange={(v) => setSettings({ mapScope: v })} options={[
+              { value: 'world', label: 'All, worldwide', icon: 'globe-outline' }, { value: 'nearby', label: 'Above me', icon: 'navigate-outline' },
+            ]} />
             <T v="small">Count a satellite as “in range” above</T>
             <Row gap={8}>{[5, 10, 15, 20, 30].map((v) => <Chip key={v} label={`${v}°`} active={s.minElev === v} onPress={() => setSettings({ minElev: v })} />)}</Row>
           </Box>
         </Section>
 
         <Section label="Aircraft">
-          <Item title="Live aircraft" sub="ADS-B from adsb.fi, adsb.lol as backup" trailing={<Switch value={s.planesOn} onValueChange={(v) => setSettings({ planesOn: v })} trackColor={{ true: c.accent, false: c.lineStrong }} thumbColor="#fff" />} />
+          <Item title="Live aircraft" sub={s.planesOn && t.planeSource ? `ADS-B from ${t.planeSource}` : 'ADS-B from adsb.fi and OpenSky, merged'} trailing={<Toggle label="Live aircraft" value={s.planesOn} onChange={(v) => setSettings({ planesOn: v })} />} />
           {s.planesOn ? <Box><T v="small">Search radius</T><Row gap={8}>{[50, 100, 150, 250].map((v) => <Chip key={v} label={`${v} nm`} active={s.planeRadiusNm === v} onPress={() => setSettings({ planeRadiusNm: v })} />)}</Row></Box> : null}
         </Section>
 
         <Section label="Camera guide">
           <Box>
+            <T v="small">Motion smoothing when pointing your phone at the sky</T>
+            <Segmented value={s.gyroSmoothing} onChange={(v) => setSettings({ gyroSmoothing: v })} options={[
+              { value: 'responsive', label: 'Quick' }, { value: 'balanced', label: 'Balanced' }, { value: 'steady', label: 'Steady' },
+            ]} />
             <T v="small">Field of view: change it if markers drift as you turn</T>
             <Row gap={8}>{[55, 63, 70, 78].map((v) => <Chip key={v} label={`${v}°`} active={s.fov === v} onPress={() => setSettings({ fov: v })} />)}</Row>
             <T v="small">Compass correction: <T v="mono">{s.compassOffset >= 0 ? '+' : ''}{s.compassOffset.toFixed(0)}°</T></T>
@@ -117,10 +126,16 @@ export default function Settings() {
         <View style={{ alignItems: 'center', gap: 6, paddingTop: space.lg }}>
           <Logo size={56} ink={c.text} dot={c.accent} />
           <Wordmark size={22} color={c.text} />
-          <T v="small" style={{ textAlign: 'center' }}>Satellites: CelesTrak · Aircraft: adsb.fi / adsb.lol · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial · Coastlines: Natural Earth</T>
+          <T v="small" style={{ textAlign: 'center' }}>Satellites: CelesTrak · Aircraft: adsb.fi / adsb.lol / OpenSky · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial · Coastlines: Natural Earth</T>
         </View>
       </Screen>
       {update ? <UpdatePrompt info={update} onClose={() => setUpdate(null)} /> : null}
     </View>
   );
+}
+
+/** Padded stack inside a settings section. Defined at module level: a component declared inside Settings would be a new type
+ * on every render (the tracker re-renders each second), remounting every section and dropping keyboard focus. */
+function Box({ children }: { children: React.ReactNode }) {
+  return <View style={{ padding: space.lg, gap: space.md }}>{children}</View>;
 }

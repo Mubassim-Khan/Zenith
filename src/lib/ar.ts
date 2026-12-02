@@ -77,3 +77,89 @@ export function cameraDir(alpha: number, beta: number, gamma: number) {
 }
 
 export const normHeading = wrap360;
+
+// ------------------------------------------------------------------ device attitude → where the camera looks
+type V3 = { e: number; n: number; u: number };
+/** The device's attitude as two world directions (east/north/up): the back camera (−Z) and the top edge of the screen (+Y),
+ *  plus the world "up" expressed in device coordinates (for roll). */
+export type Attitude = { cam: V3; top: V3; upDev: { x: number; y: number; z: number } };
+
+/**
+ * From W3C-convention Euler angles (radians): R = Rz(alpha)·Rx(beta)·Ry(gamma), world = east/north/up.
+ * expo-sensors' DeviceMotion.rotation is exactly this on Android (it is TYPE_ROTATION_VECTOR, a gyro + accelerometer +
+ * magnetometer fusion, put through getOrientation with alpha = −azimuth, beta = −pitch). On iOS it is CoreMotion's attitude
+ * in an x-magnetic-north frame, which is the same angles with yaw measured from east: alpha = yaw + 90°.
+ */
+export function attitudeFromEuler(alpha: number, beta: number, gamma: number): Attitude {
+  const ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta), cg = Math.cos(gamma), sg = Math.sin(gamma);
+  return {
+    cam: { e: -(ca * sg + sa * sb * cg), n: -(sa * sg - ca * sb * cg), u: -(cb * cg) },
+    top: { e: -sa * cb, n: ca * cb, u: sb },
+    upDev: { x: -cb * sg, y: sb, z: cb * cg },
+  };
+}
+
+/**
+ * From raw vectors in device coordinates (x right, y top edge, z out of the screen): `up` points away from the ground (the
+ * negated gravity), `mag` is the magnetic field. The same construction as Android's SensorManager.getRotationMatrix.
+ * Returns null when the two are (nearly) parallel or missing.
+ */
+export function attitudeFromVectors(up: { x: number; y: number; z: number }, mag: { x: number; y: number; z: number }): Attitude | null {
+  const un = Math.hypot(up.x, up.y, up.z);
+  if (!(un > 1e-6)) return null;
+  const U = [up.x / un, up.y / un, up.z / un];
+  // east = mag × up
+  let E = [mag.y * U[2] - mag.z * U[1], mag.z * U[0] - mag.x * U[2], mag.x * U[1] - mag.y * U[0]];
+  const en = Math.hypot(E[0], E[1], E[2]);
+  if (!(en > 1e-6)) return null;
+  E = E.map((v) => v / en);
+  // north = up × east
+  const N = [U[1] * E[2] - U[2] * E[1], U[2] * E[0] - U[0] * E[2], U[0] * E[1] - U[1] * E[0]];
+  return {
+    cam: { e: -E[2], n: -N[2], u: -U[2] },
+    top: { e: E[1], n: N[1], u: U[1] },
+    upDev: { x: U[0], y: U[1], z: U[2] },
+  };
+}
+
+/**
+ * Heading/pitch/roll (degrees) of the view the sky should show. The heading is the camera's compass direction, blended
+ * smoothly into the direction the top of the screen faces away from as the camera nears the zenith or nadir, so pointing
+ * straight up never makes the heading spin (the camera's own azimuth is undefined there).
+ */
+export function lookFrom(a: Attitude) {
+  const u = Math.max(-1, Math.min(1, a.cam.u));
+  const pitch = Math.asin(u) * R2D;
+  const cp = Math.sqrt(1 - u * u);
+  // for a level-rolled phone: cam_h = cos(p)·d, top_h = −sin(p)·d  ⇒  d = cos(p)·cam_h − sin(p)·top_h
+  const e = cp * a.cam.e - u * a.top.e, n = cp * a.cam.n - u * a.top.n;
+  const heading = wrap360(Math.atan2(e, n) * R2D);
+  const roll = Math.atan2(a.upDev.x, a.upDev.y) * R2D;
+  return { heading, pitch, roll };
+}
+
+/**
+ * One-euro filter (Casiez et al. 2012): a low-pass whose cutoff rises with speed. Holding still → heavy smoothing, no jitter;
+ * turning → the cutoff opens up, so there is almost no lag. `angle` unwraps 0/360.
+ */
+export class OneEuro {
+  private x: number | null = null;
+  private dx = 0;
+  private t = 0;
+  constructor(public minCutoff = 0.6, public beta = 0.02, public dCutoff = 1.2, private angle = false) {}
+  private static alpha(cutoff: number, dt: number) { const r = 2 * Math.PI * cutoff * dt; return r / (r + 1); }
+  reset() { this.x = null; this.dx = 0; }
+  filter(value: number, tMs: number) {
+    if (this.x === null) { this.x = value; this.t = tMs; this.dx = 0; return value; }
+    const dt = Math.min(0.5, Math.max(1e-3, (tMs - this.t) / 1000));
+    this.t = tMs;
+    let v = value;
+    if (this.angle) v = this.x + (((value - this.x + 540) % 360) - 180);
+    const rawDx = (v - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (rawDx - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cutoff, dt) * (v - this.x);
+    if (this.angle) this.x = wrap360(this.x);
+    return this.x;
+  }
+}

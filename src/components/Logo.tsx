@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, {
-  Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming,
+  Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { F } from '@/theme';
@@ -18,6 +18,12 @@ const CORNER_AT = TOP / LEN; // trace progress at which the pen reaches the top-
 // content box of the mark inside the 1024 square (centred on the screen, same crop as the native splash image)
 const VB = '180 210 664 604';
 const VB_RATIO = 604 / 664;
+// The launch animation draws on a padded canvas: its pulse rings grow to 2.2x the halo around the top-right target, which
+// reaches past the mark's own box. With the tight box above, the SVG's rectangle cut the rings off (a visible square).
+const PAD = 240;
+const VB_PAD = `${180 - PAD} ${210 - PAD} ${664 + 2 * PAD} ${604 + 2 * PAD}`;
+// the target's centre as a fraction of the (unpadded) mark box: the exit zoom dives into it
+const ORIGIN = `${(((G.R - 180) / 664) * 100).toFixed(2)}% ${(((G.T - 210) / 604) * 100).toFixed(2)}%`;
 
 /** The mark, static. `ink` draws the Z and target; `core` is the target's centre (omit for a solid dot). */
 export function Logo({ size = 64, ink = '#FFFFFF', dot, core }: { size?: number; ink?: string; dot?: string; core?: string }) {
@@ -44,7 +50,12 @@ const ACircle = Animated.createAnimatedComponent(Circle);
 const MIN_MS = 1250;
 /** ...and never for longer than this in total, whether or not the data has arrived. */
 const MAX_MS = 5000;
-const EXIT_MS = 360;
+/** exit: a short anticipation squeeze, then a dive into the target's core until it fills the screen, then a dissolve */
+const ANTICIPATE_MS = 150;
+const DIVE_MS = 680;
+const EXIT_MS = ANTICIPATE_MS + DIVE_MS;
+const A = 0.15; // fraction of `exit` spent anticipating
+const DIVE_SCALE = 110; // the core is ~6 px across at launch size; this makes it cover any phone screen
 
 /**
  * Launch animation, all on the UI thread so it stays smooth while the app boots behind it.
@@ -52,7 +63,8 @@ const EXIT_MS = 360;
  *   1. the dot becomes a pen and draws the Z in one stroke
  *   2. as it turns the top corner the zenith target pops in and a ring pulses out, and the name rises in
  *   3. while the data behind it is still loading (`ready` false) the target keeps pulsing
- *   4. once `ready` (and the first pass has played) the screen zooms gently forward and dissolves into the app
+ *   4. once `ready` (and the first pass has played) the mark draws back for a beat, then the view dives into the zenith
+ *      target until its core fills the screen, and the orange dissolves into the app
  * Hard limit: the dissolve is forced to finish by MAX_MS even if the data is still loading.
  * The overlay extends past the screen edges, so it covers the status and navigation bars too.
  */
@@ -73,7 +85,10 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
   const leave = React.useCallback(() => {
     if (leaving.current) return;
     leaving.current = true;
-    exit.value = withTiming(1, { duration: EXIT_MS, easing: Easing.in(Easing.cubic) }, (done) => { if (done) runOnJS(onDone)(); });
+    exit.value = withSequence(
+      withTiming(A, { duration: ANTICIPATE_MS, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: DIVE_MS, easing: Easing.in(Easing.cubic) }, (done) => { if (done) runOnJS(onDone)(); }),
+    );
   }, [exit, onDone]);
 
   useEffect(() => {
@@ -110,18 +125,28 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
   }));
   const haloProps = useAnimatedProps(() => ({ strokeOpacity: 0.45 * Math.min(1, Math.max(0, (ring.value - 0.4) / 0.6)) }));
 
-  const content = useAnimatedStyle(() => ({
-    transform: [{ translateY: -38 * words.value }, { scale: 1 + 0.2 * exit.value }],
-    opacity: 1 - exit.value,
+  const content = useAnimatedStyle(() => ({ transform: [{ translateY: -38 * words.value }] }));
+  // anticipation: shrink to 0.9; dive: grow (cubic, so it accelerates "towards your face") into the target's core
+  const mark = useAnimatedStyle(() => {
+    const e = exit.value;
+    const scale = e <= A ? 1 - 0.1 * (e / A) : 0.9 + DIVE_SCALE * Math.pow((e - A) / (1 - A), 3);
+    return { transform: [{ scale }] };
+  });
+  // the orange holds while the core sweeps over the screen, then dissolves to reveal the app
+  const overlay = useAnimatedStyle(() => ({ opacity: exit.value < 0.6 ? 1 : 1 - Math.pow((exit.value - 0.6) / 0.4, 1.4) }));
+  // the name steps aside first, so only the mark makes the dive
+  const wordStyle = useAnimatedStyle(() => ({
+    opacity: words.value * (1 - Math.min(1, exit.value / A)),
+    transform: [{ translateY: 16 * (1 - words.value) + 10 * Math.min(1, exit.value / A) }],
   }));
-  const overlay = useAnimatedStyle(() => ({ opacity: 1 - exit.value * exit.value }));
-  const wordStyle = useAnimatedStyle(() => ({ opacity: words.value, transform: [{ translateY: 16 * (1 - words.value) }] }));
 
   const size = Math.min(200, W * 0.56); // 200 matches the native splash image width in app.json
   return (
     <Animated.View pointerEvents="none" style={[styles.overlay, overlay]}>
       <Animated.View style={[styles.center, content]}>
-        <Svg width={size} height={size * VB_RATIO} viewBox={VB}>
+        <Animated.View style={[{ width: size, height: size * VB_RATIO, transformOrigin: ORIGIN }, mark]}>
+        <Svg width={size * (664 + 2 * PAD) / 664} height={size * (604 + 2 * PAD) / 664} viewBox={VB_PAD}
+          style={{ marginLeft: -size * PAD / 664, marginTop: -size * PAD / 664 }}>
           <Circle cx={G.L} cy={G.T} r={G.w / 2} fill="#FFFFFF" />
           <APath d={Z} fill="none" stroke="#FFFFFF" strokeWidth={G.w} strokeLinecap="round" strokeLinejoin="round" animatedProps={pathProps} />
           <ACircle cx={G.R} cy={G.T} fill="none" stroke="#FFFFFF" strokeWidth={9} animatedProps={haloProps} r={G.haloR} />
@@ -130,6 +155,7 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
           <ACircle cx={G.R} cy={G.T} fill="#FFFFFF" animatedProps={discProps} />
           <ACircle cx={G.R} cy={G.T} fill={CORE} animatedProps={coreProps} />
         </Svg>
+        </Animated.View>
         <Animated.View style={[styles.words, wordStyle]}>
           <Text style={styles.name}>Zenith</Text>
           <Text style={styles.tag}>EVERYTHING ABOVE YOU</Text>

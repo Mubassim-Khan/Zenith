@@ -7,7 +7,7 @@ import {
   makeCtx, MIN_SUN_DEPRESSION, Pass, periodMinutes, predictPasses, satLook, type SatDef,
 } from '@/lib/orbit';
 import { GroupId, loadGroup } from '@/lib/tle';
-import { hydrateSettings, useSettings } from '@/store/settings';
+import { useSettings } from '@/store/settings';
 
 export type Obj = {
   kind: 'sat' | 'air';
@@ -97,8 +97,6 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [reload, setReload] = useState(0);
   const [trails] = useState(() => new Map<string, { lat: number; lon: number; altFt: number; t: number }[]>());
 
-  useEffect(() => { hydrateSettings(); }, []);
-
   // ---- observer (manual override > GPS)
   const manual = settings.manualLocation;
   // memoised: effects below depend on this object's identity
@@ -135,11 +133,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ---- orbital elements
-  const groupsKey = settings.groups.join(',');
+  // Debounced: tapping three group chips in a row is one reload, not three. Already-loaded data stays on screen meanwhile.
+  const groupsKey = [...settings.groups].sort().join(',');
+  const hasSats = useRef(false);
+  useEffect(() => { hasSats.current = sats.length > 0; }, [sats]);
   useEffect(() => {
     let dead = false;
-    setSatStatus('loading');
-    (async () => {
+    if (!hasSats.current) setSatStatus('loading');
+    const timer = setTimeout(async () => {
       try {
         const results = await Promise.all((settings.groups as GroupId[]).map((g) => loadGroup(g, reload > 0)));
         if (dead) return;
@@ -152,32 +153,43 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         if (dead) return;
         setSatStatus('error'); setSatError(e?.message ?? 'Could not load satellite data');
       }
-    })();
-    return () => { dead = true; };
+    }, hasSats.current ? 350 : 0);
+    return () => { dead = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupsKey, reload]);
 
   const satDefs = useMemo(() => new Map(sats.map((s) => [s.norad, s])), [sats]);
 
   // ---- passes (background, chunked)
   const obsKey = observer ? `${observer.lat.toFixed(1)},${observer.lon.toFixed(1)}` : '';
+  // Per-satellite pass cache: adding a group only predicts the new satellites; removing one just filters. Recomputed in full
+  // when the place, the elevation cut-off or the hour changes (predictions look 24 h ahead).
+  const passCache = useRef<{ key: string; from: number; by: Map<string, Pass[]> }>({ key: '', from: 0, by: new Map() });
   useEffect(() => {
     if (!observer || !sats.length) return;
     let dead = false;
     (async () => {
+      const key = `${obsKey}|${settings.minElev}`;
+      const C = passCache.current;
+      if (C.key !== key || Date.now() - C.from > 3600e3) { C.key = key; C.from = Date.now(); C.by = new Map(); }
       const leo = sats.filter((s) => periodMinutes(s.rec) < 225);
-      const out: Pass[] = [];
-      const from = Date.now();
-      for (let i = 0; i < leo.length; i++) {
-        try { out.push(...predictPasses(leo[i], observer, from, 24, settings.minElev)); } catch { /* skip */ }
+      const todo = leo.filter((s) => !C.by.has(`${s.norad}`));
+      const collect = () => {
+        const out: Pass[] = [];
+        for (const s of leo) out.push(...(C.by.get(`${s.norad}`) ?? []));
+        return out.sort((a, b) => a.riseT - b.riseT);
+      };
+      if (!todo.length) { setPasses(collect()); setPassProgress(1); return; }
+      for (let i = 0; i < todo.length; i++) {
+        try { C.by.set(`${todo[i].norad}`, predictPasses(todo[i], observer, C.from, 24, settings.minElev)); } catch { C.by.set(`${todo[i].norad}`, []); }
         if (i % 6 === 5) {
           if (dead) return;
-          setPassProgress((i + 1) / leo.length);
+          setPassProgress((i + 1) / todo.length);
           await tick();
         }
       }
       if (dead) return;
-      out.sort((a, b) => a.riseT - b.riseT);
-      setPasses(out);
+      setPasses(collect());
       setPassProgress(1);
     })();
     return () => { dead = true; };

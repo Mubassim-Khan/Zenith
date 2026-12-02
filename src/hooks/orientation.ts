@@ -1,8 +1,13 @@
 import * as Location from 'expo-location';
-import { DeviceMotion } from 'expo-sensors';
+import { Accelerometer, DeviceMotion, Magnetometer } from 'expo-sensors';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cameraDir, pitchRollFromUp } from '@/lib/ar';
-import { clamp, R2D, smoothAngle, wrap180, wrap360 } from '@/lib/geo';
+import { Platform } from 'react-native';
+import { attitudeFromEuler, attitudeFromVectors, lookFrom, OneEuro, type Attitude } from '@/lib/ar';
+import { clamp, wrap180, wrap360 } from '@/lib/geo';
+
+export type Smoothing = 'responsive' | 'balanced' | 'steady';
+
+export type Pose = { heading: number; pitch: number; roll: number; t: number };
 
 export type Orientation = {
   /** direction the back camera looks, degrees from true north (includes the user's compass correction) */
@@ -15,206 +20,198 @@ export type Orientation = {
   accuracy: number;
   /** 'sensors' = real compass + motion, 'touch' = drag-to-look fallback */
   mode: 'sensors' | 'touch' | 'starting';
-  /** where the heading comes from: the gyro-fused attitude (smooth) or the bare compass */
+  /** 'fused' = the platform's gyro-stabilised attitude, 'compass' = raw magnetometer + accelerometer */
   source: 'fused' | 'compass';
   /** raw heading before the user's correction, used to align with the Sun */
   rawHeading: number;
+  /**
+   * The latest filtered pose, updated on every sensor sample without re-rendering. Animation loops call this once per
+   * frame; the `heading`/`pitch`/`roll` fields above are a slower (~4 Hz) copy meant for text. Stable across renders.
+   */
+  getPose: () => Pose;
   dragLook: (dxDeg: number, dyDeg: number) => void;
 };
 
-const SAMPLE_MS = 33; // ~30 Hz
+const SAMPLE_MS = 20; // 50 Hz: the filter needs dense samples to tell tremor from turning
+const TEXT_MS = 250;
 
-/** Low-latency while the phone moves, heavy smoothing when it rests: kills jitter without adding lag. */
-const adaptive = (delta: number, still: number, span: number) => clamp(still + Math.abs(delta) / span, still, 1);
+/** one-euro settings: minimum cutoff (Hz) when still, and how fast the cutoff opens with angular speed */
+const TUNING: Record<Smoothing, { min: number; beta: number }> = {
+  responsive: { min: 1.1, beta: 0.03 },
+  balanced: { min: 0.45, beta: 0.02 },
+  steady: { min: 0.2, beta: 0.012 },
+};
+
+type V = { x: number; y: number; z: number };
+const lp = (prev: V | null, next: V, k: number): V => (prev ? { x: prev.x + (next.x - prev.x) * k, y: prev.y + (next.y - prev.y) * k, z: prev.z + (next.z - prev.z) * k } : next);
 
 /**
- * Camera pose from the phone's sensors.
- *  - Short term (smooth, instant): DeviceMotion's fused attitude (gyro + accelerometer, + magnetometer where the
- *    platform provides it). It gives pitch and the camera's yaw without the tilt problems of a bare compass.
- *  - Long term (absolute north): the compass heading from expo-location nudges the fused yaw towards true north slowly,
- *    so the view neither drifts nor jumps when the compass is noisy.
- *  - The fused path validates itself at runtime (pitch must agree with gravity; yaw must turn the same way as the compass).
- *    Until it has, or if the platform's rotation data looks off, the view falls back to compass + gravity as before.
+ * Camera pose from the phone's sensors, with no guessing at runtime:
+ *  - Primary: DeviceMotion.rotation. On Android that is TYPE_ROTATION_VECTOR (gyro + accelerometer + magnetometer fused by
+ *    the OS, referenced to magnetic north); on iOS it is CoreMotion's attitude in a magnetic-north frame. Both are smooth,
+ *    tilt-proof, and give the full 3D direction of the back camera, so pointing at the zenith really shows the zenith.
+ *  - The fused pitch is checked against gravity once at the start (and kept checked); if a device reports nonsense, the
+ *    pose is rebuilt from the raw magnetometer + accelerometer instead (the same maths Android's own compass uses).
+ *  - expo-location's heading is NOT used for direction: on Android it is the azimuth of the phone's top edge, which is
+ *    undefined when the phone is held upright and was the source of the shaking. It only supplies the magnetic declination
+ *    (true north − magnetic north) and the calibration accuracy.
+ *  - A one-euro filter removes hand tremor while still following real turns with almost no lag.
  *  - If no sensor data arrives (web, simulators) it falls back to drag-to-look.
  */
-export function useOrientation(active: boolean, compassOffset: number): Orientation {
-  const [pose, setPose] = useState({ heading: 0, pitch: 20, roll: 0, accuracy: 0, source: 'compass' as Orientation['source'] });
-  const srcRef = useRef<Orientation['source']>('compass');
+export function useOrientation(active: boolean, compassOffset: number, smoothing: Smoothing = 'balanced'): Orientation {
+  const [pose, setPose] = useState({ heading: 0, pitch: 20, roll: 0, accuracy: 0, rawHeading: 0, source: 'fused' as Orientation['source'] });
   const [mode, setMode] = useState<Orientation['mode']>('starting');
-  const raw = useRef({ heading: 0, pitch: 20, roll: 0 });
-  const got = useRef({ heading: false, motion: false });
-  const sign = useRef(0); // gravity sign convention, learned the first time the phone is held upright
-  const manual = useRef({ heading: 0, pitch: 20 });
+  const poseRef = useRef<Pose>({ heading: 0, pitch: 20, roll: 0, t: 0 });
+  const rawHeading = useRef(0);
   const offset = useRef(compassOffset);
-  offset.current = compassOffset;
-  const last = useRef({ h: -1, p: -1, r: -1, t: 0, acc: 0, src: 'compass' as Orientation['source'] });
-
-  const publish = useCallback((accuracy?: number) => {
-    if (accuracy !== undefined) last.current.acc = accuracy;
-    const h = wrap360(raw.current.heading + offset.current), p = raw.current.pitch, r = raw.current.roll;
-    const L = last.current, now = Date.now();
-    // skip no-op updates: every publish re-renders the sky
-    // ignore sub-0.15 degree changes (sensor noise): every publish re-renders the sky, and a trembling hand needs no more
-    if (Math.abs(wrap180(h - L.h)) < 0.15 && Math.abs(p - L.p) < 0.15 && Math.abs(r - L.r) < 0.4 && srcRef.current === L.src && now - L.t < 400) return;
-    L.h = h; L.p = p; L.r = r; L.t = now; L.src = srcRef.current;
-    setPose({ heading: h, pitch: p, roll: r, accuracy: L.acc, source: srcRef.current });
-  }, []);
+  const tuning = useRef(TUNING[smoothing]);
+  useEffect(() => { tuning.current = TUNING[smoothing]; }, [smoothing]);
+  const filters = useRef({ h: new OneEuro(0.45, 0.02, 1.2, true), p: new OneEuro(0.45, 0.02), r: new OneEuro(0.8, 0.02, 1.2, true) });
 
   useEffect(() => {
     if (!active) return;
-    let headingSub: Location.LocationSubscription | undefined;
-    let motionSub: { remove: () => void } | undefined;
     let dead = false;
-    got.current = { heading: false, motion: false };
-    setMode('starting');
+    const subs: { remove: () => void }[] = [];
+    let headingSub: Location.LocationSubscription | undefined;
+    const F = filters.current;
+    F.h.reset(); F.p.reset(); F.r.reset();
 
-    // fused-attitude state
-    const fx = {
-      compass: null as number | null, // latest smoothed compass heading
-      yawSign: 0, // +1 / -1 once learned, 0 = unknown
-      corrP: 0, corrN: 0, excite: 0, // evidence for each yaw sign
-      prevDevP: null as number | null, prevDevN: null as number | null, prevCompass: null as number | null,
-      yawOff: null as number | null, // compass − fused yaw, slowly tracked
-      pitchErr: [] as number[], pitchOk: false, pitchBad: false, driftN: 0, // driftN: consecutive samples where fused pitch disagrees with gravity
-      devAz: null as number | null,
-      errEma: 0, errBad: 0, yawBad: false, // running check that the fused yaw really follows the compass
-      votes: 0, voteN: 0, noRotSign: false, // learning the accelerometer's sign convention from the fused attitude
+    const st = {
+      decl: 0, // true − magnetic north, degrees
+      accuracy: 0,
+      got: false,
+      lastText: 0,
+      source: 'fused' as Orientation['source'],
+      // fused-attitude validation against gravity
+      checks: [] as number[], fusedOk: null as boolean | null, badRun: 0,
+      up: null as V | null, // smoothed "up" in device coordinates
+      mag: null as V | null, // smoothed magnetic field in device coordinates
+      lastFused: 0,
     };
 
-    const fuse = () => {
-      const r = raw.current;
-      if (fx.pitchOk && fx.yawSign !== 0 && fx.devAz !== null && fx.yawOff !== null) {
-        r.heading = wrap360(fx.devAz + fx.yawOff);
+    const emit = (att: Attitude, source: Orientation['source']) => {
+      if (dead) return;
+      const now = Date.now();
+      const look = lookFrom(att);
+      const tn = tuning.current;
+      F.h.minCutoff = tn.min; F.h.beta = tn.beta; F.p.minCutoff = tn.min; F.p.beta = tn.beta;
+      const mag = F.h.filter(look.heading, now);
+      const pitch = F.p.filter(look.pitch, now);
+      const roll = F.r.filter(look.roll, now);
+      const raw = wrap360(mag + st.decl);
+      rawHeading.current = raw;
+      const heading = wrap360(raw + offset.current);
+      poseRef.current = { heading, pitch, roll, t: now };
+      if (!st.got) { st.got = true; setMode('sensors'); }
+      if (now - st.lastText > TEXT_MS || source !== st.source) {
+        st.lastText = now; st.source = source;
+        setPose({ heading, pitch, roll, accuracy: st.accuracy, rawHeading: raw, source });
       }
     };
 
-    (async () => {
-      try {
-        if (await DeviceMotion.isAvailableAsync()) {
-          try { await DeviceMotion.requestPermissionsAsync(); } catch { /* not needed on most platforms */ }
-          DeviceMotion.setUpdateInterval(SAMPLE_MS);
-          motionSub = DeviceMotion.addListener((m) => {
-            const a = m.accelerationIncludingGravity;
-            if (!a) return;
-            // rotation is radians on most platforms; treat values that are clearly too large for radians as degrees
-            const r0 = m.rotation;
-            const deg = !!r0 && Math.max(Math.abs(r0.alpha), Math.abs(r0.beta), Math.abs(r0.gamma)) > 7;
-            const k = deg ? Math.PI / 180 : 1;
-            const rot = r0 ? { alpha: r0.alpha * k, beta: r0.beta * k, gamma: r0.gamma * k } : undefined;
-            // Which way does this platform report gravity (reaction vs. force)? The fused attitude knows where "up" is in device
-            // coordinates, so the sign can be read from ANY pose, even a phone pointed at the ground. (The old rule needed the
-            // phone to be held upright first, and until then pointing down read as pointing up.)
-            if (sign.current === 0 && rot && Number.isFinite(rot.beta) && Number.isFinite(rot.gamma)) {
-              const cb = Math.cos(rot.beta), sb = Math.sin(rot.beta), cg = Math.cos(rot.gamma), sg = Math.sin(rot.gamma);
-              const an = Math.hypot(a.x, a.y, a.z) || 1;
-              const cosv = (a.x * -sg * cb + a.y * sb + a.z * cg * cb) / an;
-              if (Math.abs(cosv) > 0.9) { fx.votes += cosv > 0 ? 1 : -1; fx.voteN++; }
-              else if (++fx.voteN > 60) fx.noRotSign = true;
-              if (fx.voteN >= 12 && Math.abs(fx.votes) >= 10) sign.current = fx.votes > 0 ? 1 : -1;
-              else if (fx.voteN >= 12 && fx.voteN > 40) fx.noRotSign = true;
-            }
-            if (sign.current === 0 && (!rot || fx.noRotSign) && Math.abs(a.y) > 5) sign.current = a.y > 0 ? 1 : -1; // fallback: upright
-            const s = sign.current || 1;
-            const g = pitchRollFromUp(a.x * s, a.y * s, a.z * s);
+    // Raw-vector fallback: up (from gravity) + magnetometer. Used only when the fused attitude is missing or failed its check.
+    const emitFromVectors = () => {
+      if (!st.up || !st.mag) return;
+      if (st.fusedOk === true && Date.now() - st.lastFused < 400) return; // the fused path is alive and trusted
+      const att = attitudeFromVectors(st.up, st.mag);
+      if (att) emit(att, 'compass');
+    };
 
-            // ---- fused attitude
-            let pitch = g.pitch;
-            if (rot && Number.isFinite(rot.alpha) && Number.isFinite(rot.beta) && Number.isFinite(rot.gamma) && !fx.pitchBad) {
-              const dp = cameraDir(rot.alpha, rot.beta, rot.gamma), dn = cameraDir(-rot.alpha, rot.beta, rot.gamma);
-              const rotPitch = Math.asin(clamp(dp.u, -1, 1)) * R2D;
-              // does the fused pitch agree with gravity? (only judged once the gravity sign is known)
-              if (!fx.pitchOk && sign.current !== 0) {
-                fx.pitchErr.push(Math.abs(rotPitch - g.pitch));
-                if (fx.pitchErr.length >= 24) {
-                  const sorted = [...fx.pitchErr].sort((x, y) => x - y);
-                  if (sorted[12] < 12) fx.pitchOk = true; else fx.pitchBad = true;
-                }
+    (async () => {
+      let motion = false;
+      try { motion = await DeviceMotion.isAvailableAsync(); } catch { /* no motion */ }
+      if (dead) return;
+      // Some platforms (the web shim, some emulators) say motion is available but then cannot subscribe: treat that as "no motion"
+      // and fall through to the accelerometer / drag-to-look paths instead of throwing.
+      if (motion) try {
+        try { await DeviceMotion.requestPermissionsAsync(); } catch { /* not needed on most platforms */ }
+        DeviceMotion.setUpdateInterval(SAMPLE_MS);
+        subs.push(DeviceMotion.addListener((m) => {
+          const a = m.accelerationIncludingGravity;
+          // expo reports gravity pointing DOWN on both platforms (Android's value is accelerometer − 2·gravity), so up = −a
+          if (a && Number.isFinite(a.x)) st.up = lp(st.up, { x: -a.x, y: -a.y, z: -a.z }, 0.2);
+          const r0 = m.rotation;
+          if (!r0 || !Number.isFinite(r0.alpha) || !Number.isFinite(r0.beta) || !Number.isFinite(r0.gamma) || st.fusedOk === false) { emitFromVectors(); return; }
+          // radians on Android and iOS; the web shim reports degrees
+          const k = Math.max(Math.abs(r0.alpha), Math.abs(r0.beta), Math.abs(r0.gamma)) > 7 ? Math.PI / 180 : 1;
+          const alpha = r0.alpha * k + (Platform.OS === 'ios' ? Math.PI / 2 : 0);
+          const att = attitudeFromEuler(alpha, r0.beta * k, r0.gamma * k);
+          // sanity check: the fused camera pitch must agree with gravity
+          if (st.up) {
+            const n = Math.hypot(st.up.x, st.up.y, st.up.z) || 1;
+            const gp = Math.asin(clamp(-st.up.z / n, -1, 1)) * 180 / Math.PI;
+            const fp = Math.asin(clamp(att.cam.u, -1, 1)) * 180 / Math.PI;
+            const d = Math.abs(gp - fp);
+            if (st.fusedOk === null) {
+              st.checks.push(d);
+              if (st.checks.length >= 15) {
+                const s = [...st.checks].sort((x, y) => x - y);
+                st.fusedOk = s[7] < 15;
               }
-              // ...and keep checking, at every pose: a platform whose rotation data is only right in some poses (say, near flat) would
-              // otherwise leave the view stuck, e.g. never reaching the zenith. On sustained disagreement, fall back to gravity + compass.
-              if (fx.pitchOk && sign.current !== 0) {
-                fx.driftN = Math.abs(rotPitch - g.pitch) > 20 ? fx.driftN + 1 : 0;
-                if (fx.driftN >= 6) { fx.pitchOk = false; fx.pitchBad = true; fx.yawSign = 0; fx.yawOff = null; fx.devAz = null; }
-              }
-              if (fx.pitchOk) {
-                pitch = rotPitch;
-                if (Math.hypot(dp.e, dp.n) > 0.06) { // not looking straight up/down
-                  const azP = Math.atan2(dp.e, dp.n) * R2D, azN = Math.atan2(dn.e, dn.n) * R2D;
-                  // learn which way yaw turns relative to the compass
-                  if (fx.yawSign === 0 && !fx.yawBad && fx.compass !== null) {
-                    if (fx.prevDevP !== null && fx.prevDevN !== null && fx.prevCompass !== null) {
-                      const dc = wrap180(fx.compass - fx.prevCompass);
-                      if (Math.abs(dc) > 0.5 && Math.abs(dc) < 40) {
-                        fx.corrP += wrap180(azP - fx.prevDevP) * dc; fx.corrN += wrap180(azN - fx.prevDevN) * dc;
-                        fx.excite += Math.abs(dc);
-                      }
-                    }
-                    fx.prevDevP = azP; fx.prevDevN = azN; fx.prevCompass = fx.compass;
-                    if (fx.excite > 12 && Math.abs(fx.corrP - fx.corrN) > 20) fx.yawSign = fx.corrP > fx.corrN ? 1 : -1;
-                  }
-                  if (fx.yawSign !== 0) {
-                    const az = wrap360(fx.yawSign === 1 ? azP : azN);
-                    fx.devAz = fx.devAz === null ? az : smoothAngle(fx.devAz, az, adaptive(wrap180(az - fx.devAz), 0.25, 6));
-                    if (fx.yawOff === null && fx.compass !== null) fx.yawOff = wrap180(fx.compass - fx.devAz);
-                    // slowly pull towards the compass while the phone is held in a normal viewing posture
-                    if (fx.compass !== null && fx.yawOff !== null && Math.abs(dp.u) < 0.9) {
-                      fx.yawOff += wrap180(fx.compass - fx.devAz - fx.yawOff) * 0.012;
-                    }
-                  }
-                }
-              }
+            } else {
+              st.badRun = d > 30 ? st.badRun + 1 : 0;
+              if (st.badRun > 40) st.fusedOk = false; // ~1 s of sustained disagreement (brief spikes are just hand acceleration)
             }
-            raw.current.pitch = got.current.motion ? raw.current.pitch + (pitch - raw.current.pitch) * adaptive(pitch - raw.current.pitch, 0.12, 4) : pitch;
-            raw.current.roll = got.current.motion ? raw.current.roll + (g.roll - raw.current.roll) * adaptive(wrap180(g.roll - raw.current.roll), 0.12, 8) : g.roll;
-            got.current.motion = true;
-            fuse();
-            if (got.current.heading) { setMode('sensors'); publish(); }
-          });
+          }
+          if (st.fusedOk === false) { emitFromVectors(); return; }
+          st.lastFused = Date.now();
+          emit(att, 'fused');
+        }));
+      } catch { motion = false; }
+      if (dead) return;
+      if (!motion) {
+        // no fused attitude: accelerometer for gravity. Android reports the reaction (up), iOS the raw pull (down).
+        const s = Platform.OS === 'ios' ? -1 : 1;
+        try {
+          if (await Accelerometer.isAvailableAsync()) {
+            Accelerometer.setUpdateInterval(SAMPLE_MS);
+            subs.push(Accelerometer.addListener((a) => { st.up = lp(st.up, { x: a.x * s, y: a.y * s, z: a.z * s }, 0.2); emitFromVectors(); }));
+          }
+        } catch { /* none */ }
+      }
+      // magnetometer for the fallback path (and for phones whose fused attitude failed the check)
+      try {
+        if (!dead && await Magnetometer.isAvailableAsync()) {
+          Magnetometer.setUpdateInterval(SAMPLE_MS * 2);
+          const useVectors = !motion;
+          subs.push(Magnetometer.addListener((v) => { st.mag = lp(st.mag, v, 0.25); if (useVectors) emitFromVectors(); }));
         }
-      } catch { /* fall back to touch */ }
+      } catch { /* none */ }
+      if (dead) { subs.forEach((x) => x.remove()); return; }
+      // declination + calibration accuracy only
       try {
         const perm = await Location.getForegroundPermissionsAsync();
-        if (perm.granted || (await Location.requestForegroundPermissionsAsync()).granted) {
-          headingSub = await (Location.watchHeadingAsync as any)((h: Location.LocationHeadingObject) => {
-            if (dead) return;
-            const v = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
-            fx.compass = fx.compass === null ? v : smoothAngle(fx.compass, v, adaptive(wrap180(v - fx.compass), 0.12, 20));
-            // is the fused yaw really following the compass? If not (platform reports rotation differently), stop trusting it
-            if (fx.yawSign !== 0 && fx.devAz !== null && fx.yawOff !== null) {
-              fx.errEma = fx.errEma * 0.85 + Math.abs(wrap180(fx.compass - fx.devAz - fx.yawOff)) * 0.15;
-              if (fx.errEma > 22 && ++fx.errBad >= 8) { fx.yawBad = true; fx.yawSign = 0; fx.yawOff = null; fx.devAz = null; }
-            }
-            srcRef.current = fx.pitchOk && fx.yawSign !== 0 && fx.yawOff !== null ? 'fused' : 'compass';
-            // compass-only heading (used until the fused yaw is validated, or if it never is)
-            if (!(fx.pitchOk && fx.yawSign !== 0 && fx.yawOff !== null)) {
-              raw.current.heading = got.current.heading ? smoothAngle(raw.current.heading, v, adaptive(wrap180(v - raw.current.heading), 0.12, 20)) : v;
-            }
-            got.current.heading = true;
-            if (got.current.motion) { setMode('sensors'); publish(h.accuracy); }
-          }, undefined, { headingFilter: 0 } as any);
+        if (!dead && (perm.granted || (await Location.requestForegroundPermissionsAsync()).granted)) {
+          headingSub = await Location.watchHeadingAsync((h) => {
+            if (h.trueHeading >= 0 && h.magHeading >= 0) st.decl = wrap180(h.trueHeading - h.magHeading);
+            st.accuracy = h.accuracy ?? st.accuracy;
+          });
+          if (dead) headingSub.remove();
         }
-      } catch { /* fall back to touch */ }
+      } catch { /* declination stays 0 */ }
     })();
 
-    const fallback = setTimeout(() => {
-      if (!dead && !(got.current.heading && got.current.motion)) setMode('touch');
-    }, 2500);
+    const fallback = setTimeout(() => { if (!dead && !st.got) setMode('touch'); }, 2500);
+    return () => { dead = true; clearTimeout(fallback); subs.forEach((x) => x.remove()); headingSub?.remove(); setMode('starting'); };
+  }, [active]);
 
-    return () => { dead = true; clearTimeout(fallback); headingSub?.remove(); motionSub?.remove(); };
-  }, [active, publish]);
-
-  // republish when the user's correction changes while sensors are live
-  useEffect(() => { if (got.current.heading) publish(); }, [compassOffset, publish]);
+  // apply a new compass correction straight away (also to the pose animation loops read)
+  useEffect(() => {
+    offset.current = compassOffset;
+    const p = poseRef.current;
+    if (!p.t) return;
+    poseRef.current = { ...p, heading: wrap360(rawHeading.current + compassOffset) };
+  }, [compassOffset]);
 
   const dragLook = useCallback((dx: number, dy: number) => {
-    manual.current.heading = wrap360(manual.current.heading - dx);
-    manual.current.pitch = clamp(manual.current.pitch + dy, -20, 89);
-    raw.current.heading = manual.current.heading;
-    raw.current.pitch = manual.current.pitch;
-    raw.current.roll = 0;
+    const p = poseRef.current;
+    const heading = wrap360(p.heading - dx), pitch = clamp(p.pitch + dy, -20, 89);
+    poseRef.current = { heading, pitch, roll: 0, t: Date.now() };
+    rawHeading.current = heading;
     setMode('touch');
-    setPose((p) => ({ ...p, heading: raw.current.heading, pitch: raw.current.pitch, roll: 0 }));
+    setPose((s) => ({ ...s, heading, pitch, roll: 0, rawHeading: heading }));
   }, []);
+  const getPose = useCallback(() => poseRef.current, []);
 
-  return { ...pose, mode, rawHeading: raw.current.heading, dragLook };
+  return { ...pose, mode, getPose, dragLook };
 }

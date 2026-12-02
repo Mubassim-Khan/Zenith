@@ -1,35 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Pose } from '@/hooks/orientation';
 import { wrap180, wrap360 } from '@/lib/geo';
 
 /**
- * Eases a noisy sensor pose (heading, pitch in degrees) toward its latest value once per frame.
- * The gain grows with the square of the remaining error: a degree or two of hand tremor barely moves the picture, while a
- * deliberate turn catches up within a few frames. There is no dead-zone threshold, so nothing ticks back and forth at its edge.
+ * Turns the sensor pose (already de-jittered by the orientation hook's one-euro filter, updated ~50×/s without re-rendering)
+ * into one React state update per display frame. A light constant easing interpolates between sensor samples so motion
+ * looks continuous at 60/120 Hz; nothing re-renders while the phone is still.
  */
-export function useSmoothPose(heading: number, pitch: number, active: boolean) {
-  const target = useRef({ h: heading, p: pitch });
-  const cur = useRef({ h: heading, p: pitch });
-  const [pose, setPose] = useState({ h: heading, p: pitch });
-
-  useEffect(() => { target.current = { h: heading, p: pitch }; }, [heading, pitch]);
+export function useSmoothPose(getPose: () => Pose, active: boolean, fallback: { heading: number; pitch: number }) {
+  const [pose, setPose] = useState(() => { const p = getPose(); return { h: p.heading, p: p.pitch, r: p.roll }; });
+  const cur = useRef(pose);
 
   useEffect(() => {
-    if (!active) { cur.current = { ...target.current }; setPose(cur.current); return; }
+    if (!active) return;
     let id = 0;
     const step = () => {
-      const c = cur.current, t = target.current;
-      const dh = wrap180(t.h - c.h), dp = t.p - c.p, d = Math.hypot(dh, dp);
-      if (d > 0.01) {
-        const k = d > 30 ? 1 : Math.min(0.45, (d / 5) ** 2);
-        cur.current = { h: wrap360(c.h + dh * k), p: c.p + dp * k };
+      const c = cur.current, t = getPose();
+      const dh = wrap180(t.heading - c.h), dp = t.pitch - c.p, dr = wrap180(t.roll - c.r);
+      if (Math.abs(dh) > 0.02 || Math.abs(dp) > 0.02 || Math.abs(dr) > 0.1) {
+        const k = Math.abs(dh) > 45 || Math.abs(dp) > 45 ? 1 : 0.45;
+        cur.current = { h: wrap360(c.h + dh * k), p: c.p + dp * k, r: c.r + dr * k };
         setPose(cur.current);
       }
       id = requestAnimationFrame(step);
     };
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
-  }, [active]);
+  }, [active, getPose]);
 
   // drag-to-look (no sensors) must follow the finger exactly, so only the sensor path is smoothed
-  return active ? { heading: pose.h, pitch: pose.p } : { heading, pitch };
+  return active ? { heading: pose.h, pitch: pose.p, roll: pose.r } : { heading: fallback.heading, pitch: fallback.pitch, roll: 0 };
 }

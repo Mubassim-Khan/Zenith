@@ -229,6 +229,47 @@ export function Segmented<V extends string>({ value, options, onChange }: { valu
   );
 }
 
+/**
+ * Toggle in the app's own idiom (hairline pill, clay accent) instead of the platform's stock switch. The knob glides and
+ * grows when on; the track fills with the accent; a small mark inside the knob says on/off without relying on colour alone.
+ * Optimistic: it flips the moment it is pressed, so a slow consumer never makes it feel stuck.
+ */
+export function Toggle({ value, onChange, label, disabled }: { value: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
+  const { c } = useTheme();
+  const [on, setOn] = React.useState(value);
+  const [seen, setSeen] = React.useState(value);
+  if (seen !== value) { setSeen(value); setOn(value); } // the owner changed it (e.g. "Reset all settings")
+  const p = useSharedValue(value ? 1 : 0);
+  React.useEffect(() => { p.value = withTiming(on ? 1 : 0, { duration: 190, easing: Easing.out(Easing.cubic) }); }, [on, p]);
+  const W = 52, H = 32, PAD = 4, KNOB_ON = 24, KNOB_OFF = 18, BW = StyleSheet.hairlineWidth;
+  const track = useAnimatedStyle(() => ({ opacity: p.value }));
+  const knob = useAnimatedStyle(() => {
+    const size = KNOB_OFF + (KNOB_ON - KNOB_OFF) * p.value;
+    const travel = W - PAD * 2 - KNOB_ON;
+    return {
+      width: size, height: size, borderRadius: size / 2,
+      transform: [{ translateX: PAD - BW + (KNOB_ON - size) / 2 + travel * p.value }, { translateY: (H - size) / 2 - BW }],
+    };
+  });
+  const offMark = useAnimatedStyle(() => ({ opacity: 1 - p.value }));
+  const onMark = useAnimatedStyle(() => ({ opacity: p.value }));
+  return (
+    <Pressable disabled={disabled} hitSlop={8} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled }}
+      onPress={() => { tap(); const v = !on; setOn(v); onChange(v); }}
+      style={{ width: W, height: H, borderRadius: H / 2, borderWidth: StyleSheet.hairlineWidth, borderColor: on ? c.accent : c.lineStrong, backgroundColor: c.surface2, opacity: disabled ? 0.45 : 1, overflow: 'hidden' }}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.accent }, track]} />
+      <Animated.View style={[{ position: 'absolute', backgroundColor: on ? '#FFFFFF' : c.text3, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 2 }, knob]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, offMark]}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, borderWidth: 1.5, borderColor: c.surface2 }} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }, onMark]}>
+          <View style={{ width: 2, height: 9, borderRadius: 1, backgroundColor: c.accent }} />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 /** Key figure: mono label over a value. `serif` for hero numbers. */
 export function Stat({ label, value, unit, color, serif }: { label: string; value: string; unit?: string; color?: string; serif?: boolean }) {
   const { c } = useTheme();

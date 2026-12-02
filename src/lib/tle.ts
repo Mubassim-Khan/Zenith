@@ -46,7 +46,19 @@ function epochAgeH(sats: SatDef[]) {
   return ages[Math.floor(ages.length / 2)];
 }
 
+// Parsed groups stay in memory: toggling a group off and on again (or adding one) must not re-read and re-parse every other
+// group's element sets, which is what made the Settings chips stutter.
+const memory = new Map<GroupId, GroupData>();
+
 export async function loadGroup(group: GroupId, force = false): Promise<GroupData> {
+  const hot = memory.get(group);
+  if (hot && !force && Date.now() - hot.fetchedAt < MAX_AGE_MS) return hot;
+  const r = await loadGroupUncached(group, force);
+  memory.set(group, r);
+  return r;
+}
+
+async function loadGroupUncached(group: GroupId, force: boolean): Promise<GroupData> {
   const key = `tle:${group}`;
   let cached: { text: string; t: number } | null = null;
   try {

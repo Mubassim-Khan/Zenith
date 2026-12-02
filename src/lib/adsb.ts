@@ -69,23 +69,42 @@ async function fetchJson(url: string, ms = FEED_TIMEOUT_MS) {
 }
 
 /**
- * OpenSky Network: a second, independent receiver network (anonymous, rate limited, positions ~10 s old). Community feeds
- * like adsb.fi have almost no receivers in parts of the world (e.g. Pakistan returns 0 aircraft), where OpenSky still sees some.
- * Used only when the primary feeds come back empty or fail; results are cached ~25 s to stay inside the anonymous quota.
+ * OpenSky Network: a second, independent receiver network (anonymous, positions ~10 s old). Community feeds like adsb.fi have
+ * very few receivers in parts of the world: over Karachi they often report nothing while OpenSky sees 20+ aircraft,
+ * including domestic flights. So it is always merged in, not just used when the others are empty.
+ * Anonymous use is limited to 400 credits a day; a box of at most 25 square degrees costs 1 credit, so the box is capped at
+ * that, the result is cached ~30 s, and a 429 backs off for as long as OpenSky asks.
  */
 let osCache: { key: string; at: number; feed: PlaneFeed } | null = null;
-async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed> {
-  const nm = Math.min(250, radiusNm), dLat = nm / 60, dLon = dLat / Math.max(0.2, Math.cos(o.lat * D2R));
+let osBlockedUntil = 0;
+const OS_MIN_MS = 30_000;
+async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed | null> {
+  let dLat = Math.min(250, radiusNm) / 60, dLon = dLat / Math.max(0.2, Math.cos(o.lat * D2R));
+  const area = 4 * dLat * dLon;
+  if (area > 24) { const k = Math.sqrt(24 / area); dLat *= k; dLon *= k; }
   const q = `lamin=${(o.lat - dLat).toFixed(2)}&lamax=${(o.lat + dLat).toFixed(2)}&lomin=${(o.lon - dLon).toFixed(2)}&lomax=${(o.lon + dLon).toFixed(2)}`;
-  if (osCache && osCache.key === q && Date.now() - osCache.at < 25_000) return osCache.feed;
-  const data = await fetchJson(`https://opensky-network.org/api/states/all?${q}`, 12_000);
+  if (osCache && osCache.key === q && Date.now() - osCache.at < OS_MIN_MS) return osCache.feed;
+  if (Date.now() < osBlockedUntil) return osCache?.key === q ? osCache.feed : null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12_000);
+  let data: any;
+  try {
+    const res = await fetch(`https://opensky-network.org/api/states/all?${q}`, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+    if (res.status === 429) {
+      const wait = Number(res.headers.get('X-Rate-Limit-Retry-After-Seconds'));
+      osBlockedUntil = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 6 * 3600) : 600) * 1000;
+      throw new Error('daily limit reached');
+    }
+    if (!res.ok) throw new Error(`responded ${res.status}`);
+    data = await res.json();
+  } finally { clearTimeout(timer); }
   const now = Date.now(), tNow = typeof data.time === 'number' ? data.time : now / 1000;
   const planes: RawPlane[] = [];
   for (const v of (data.states ?? []) as any[][]) {
     const [hex, call, , timePos, , lon, lat, baro, ground, vel, trk, vr, , geo, squawk] = v;
     if (lat == null || lon == null || timePos == null) continue;
     planes.push({
-      hex: String(hex), flight: call ? String(call).trim() : undefined, lat, lon,
+      hex: String(hex).toLowerCase(), flight: call ? String(call).trim() : undefined, lat, lon,
       alt_baro: ground ? 'ground' : baro != null ? Math.round(baro * 3.28084) : undefined,
       alt_geom: geo != null ? Math.round(geo * 3.28084) : undefined,
       gs: vel != null ? vel * 1.94384 : undefined, track: trk ?? undefined,
@@ -97,7 +116,31 @@ async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed> {
   return feed;
 }
 
-let primaryEmptyUntil = 0; // after both community feeds return nothing, go straight to OpenSky for a minute
+/** Position age in seconds at time `at` (ms). */
+const ageAt = (p: RawPlane, fetchedAt: number, at: number) => (at - fetchedAt) / 1000 + (p.seen_pos ?? 0);
+const hexKey = (hex: string) => hex.toLowerCase().replace(/^~/, '');
+
+/**
+ * Union of several feeds, one entry per aircraft (ICAO hex): the freshest position wins, and details only one feed has
+ * (registration, type, description) are kept. Ages are re-based to `at`, so a cached OpenSky reply dead-reckons correctly.
+ */
+export function mergeFeeds(feeds: PlaneFeed[], at: number): RawPlane[] {
+  const by = new Map<string, RawPlane>();
+  for (const f of feeds) {
+    for (const p of f.planes) {
+      if (p.lat == null || p.lon == null) continue;
+      const q: RawPlane = { ...p, seen_pos: Math.max(0, ageAt(p, f.fetchedAt, at)) };
+      const k = hexKey(p.hex);
+      const prev = by.get(k);
+      if (!prev) { by.set(k, q); continue; }
+      const [fresh, other] = (q.seen_pos ?? 0) < (prev.seen_pos ?? 0) ? [q, prev] : [prev, q];
+      const merged: RawPlane = { ...other };
+      for (const [key, v] of Object.entries(fresh)) if (v !== undefined) (merged as any)[key] = v;
+      by.set(k, merged);
+    }
+  }
+  return [...by.values()];
+}
 
 export async function fetchPlanes(o: Observer, radiusNm: number): Promise<PlaneFeed> {
   const la = o.lat.toFixed(3), lo = o.lon.toFixed(3), nm = Math.min(250, radiusNm);
@@ -107,30 +150,64 @@ export async function fetchPlanes(o: Observer, radiusNm: number): Promise<PlaneF
   const list: { name: string; url: string }[] = proxy ? [{ name: 'proxy', url: `${proxy}?lat=${la}&lon=${lo}&nm=${nm}` }]
     : [...(web ? [{ name: 'relay', url: `/__adsb?lat=${la}&lon=${lo}&nm=${nm}` }] : []), ...SOURCES.map((s) => ({ name: s.name, url: s.url(la, lo, nm) }))];
   const errors: string[] = [];
-  let empty: PlaneFeed | null = null;
-  if (Date.now() >= primaryEmptyUntil) {
+  // the community feed (first one that answers) and OpenSky run side by side
+  const community = (async (): Promise<PlaneFeed | null> => {
     for (const src of list) {
       try {
         const data = await fetchJson(src.url);
         const planes = data.aircraft ?? data.ac;
         if (!Array.isArray(planes)) throw new Error('unexpected response');
-        if (planes.length) return { planes: planes as RawPlane[], fetchedAt: Date.now(), source: src.name };
-        empty = { planes: [], fetchedAt: Date.now(), source: src.name };
+        return { planes: planes as RawPlane[], fetchedAt: Date.now(), source: src.name };
       } catch (e: any) {
         errors.push(`${src.name}: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
       }
     }
-    if (empty) primaryEmptyUntil = Date.now() + 60_000;
-  }
-  try {
-    const f = await fetchOpenSky(o, radiusNm);
-    if (f.planes.length || empty || primaryEmptyUntil > Date.now()) return f;
-    errors.push('OpenSky: no aircraft');
-  } catch (e: any) {
+    return null;
+  })();
+  // browsers can't read OpenSky (its CORS header only allows its own site); native apps can
+  const opensky = web && !proxy ? Promise.resolve(null) : fetchOpenSky(o, radiusNm).catch((e: any) => {
+    osBlockedUntil = Math.max(osBlockedUntil, Date.now() + 60_000); // a failing source is not retried on every 10 s poll
     errors.push(`OpenSky: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
-  }
-  if (empty) return empty;
-  throw new Error(errors.join(' · ') || 'Aircraft feed unavailable');
+    return null;
+  });
+  const feeds = (await Promise.all([community, opensky])).filter((f): f is PlaneFeed => !!f);
+  if (!feeds.length) throw new Error(errors.join(' · ') || 'Aircraft feed unavailable');
+  const at = Date.now();
+  const source = feeds.filter((f) => f.planes.length).map((f) => f.source).join(' + ') || feeds[0].source;
+  return { planes: mergeFeeds(feeds, at), fetchedAt: at, source };
+}
+
+// ------------------------------------------------------------------ flown track
+export type TrackPoint = { t: number; lat: number; lon: number; altFt: number };
+const trackCache = new Map<string, { at: number; pts: TrackPoint[] | null }>();
+
+/** OpenSky's track waypoints → points (altitude in ft, 0 on the ground). Exported for tests. */
+export function parseTrack(d: any): TrackPoint[] | null {
+  const pts = ((d?.path ?? []) as any[][])
+    .filter((p) => Array.isArray(p) && p[1] != null && p[2] != null)
+    .map((p) => ({ t: Number(p[0]) * 1000, lat: Number(p[1]), lon: Number(p[2]), altFt: p[5] ? 0 : Math.round(Number(p[3] ?? 0) * 3.28084) }));
+  return pts.length ? pts : null;
+}
+
+/**
+ * Every waypoint the aircraft has flown on its current flight, from take-off (OpenSky's track endpoint: a point at each turn,
+ * climb or descent, so a route with doglegs and holding patterns draws as flown, not as a straight line). Null when unknown.
+ */
+export async function fetchTrack(hex: string): Promise<TrackPoint[] | null> {
+  const key = hexKey(hex);
+  const hit = trackCache.get(key);
+  if (hit && Date.now() - hit.at < 90_000) return hit.pts;
+  if (Date.now() < osBlockedUntil) return hit?.pts ?? null;
+  let pts: TrackPoint[] | null = null;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12_000);
+  try {
+    const res = await fetch(`https://opensky-network.org/api/tracks/all?icao24=${encodeURIComponent(key)}&time=0`, { signal: ctl.signal });
+    if (res.status === 429) osBlockedUntil = Date.now() + 600_000;
+    if (res.ok) pts = parseTrack(await res.json());
+  } catch { /* keep what we had */ } finally { clearTimeout(timer); }
+  const out = pts ?? hit?.pts ?? null;
+  trackCache.set(key, { at: Date.now(), pts: out });
+  return out;
 }
 
 /** Dead-reckon one aircraft to time `t` (ms) and compute where it is in the observer's sky. */

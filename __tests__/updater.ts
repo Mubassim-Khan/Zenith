@@ -20,7 +20,16 @@ const load = (Module as any)._load;
 
 let release: any = null;
 let status = 200;
-(globalThis as any).fetch = async () => ({ status, ok: status >= 200 && status < 300, json: async () => release });
+let manifest: any = null; // latest.json on the release CDN; null = 404 (release from before the manifest existed)
+let redirectTo: string | null = null; // where github.com/<repo>/releases/latest redirects
+const calls: string[] = [];
+(globalThis as any).fetch = async (url: string) => {
+  calls.push(url);
+  if (url.endsWith('/releases/latest/download/latest.json')) return manifest ? { status: 200, ok: true, json: async () => manifest } : { status: 404, ok: false, json: async () => ({}) };
+  if (url.startsWith('https://api.github.com/')) return { status, ok: status >= 200 && status < 300, json: async () => release };
+  if (url.endsWith('/releases/latest')) return redirectTo ? { status: 200, ok: true, url: redirectTo } : { status: 404, ok: false, url };
+  throw new Error(`unexpected fetch ${url}`);
+};
 const rel = (tag: string, body = 'notes\n\nCo-Authored-By: x <x@y>') => ({ tag_name: tag, name: `Zenith ${tag}`, body, published_at: 'now', assets: [{ name: 'zenith.apk', size: 1000, browser_download_url: 'https://x/zenith.apk' }] });
 
 let fail = 0;
@@ -71,6 +80,25 @@ const check = (name: string, got: unknown, want: unknown) => {
   status = 404;
   const e = await u.checkForUpdate();
   check('private/missing repo: clear error', e.status === 'error' && /public/.test(e.message), true);
+  status = 200; release = rel('build-15');
+
+  // rate limits: the manifest on the download CDN avoids the API entirely
+  store.delete('zenith:update:skip'); store.delete('zenith:update:snooze');
+  status = 403; release = null;
+  manifest = { tag: 'v1.0.16', version: '1.0.16', build: 16, name: 'Zenith v1.0.16', apk: 'zenith-v1.0.16.apk', size: 2048, notes: 'faster\n\nCo-Authored-By: x <x@y>' };
+  calls.length = 0;
+  const m = await u.checkForUpdate();
+  check('manifest: update found while the API is rate limited', m.status === 'available' ? m.info.build : 0, 16);
+  check('manifest: APK download URL built from the tag', m.status === 'available' ? m.info.url : '', 'https://github.com/o/r/releases/download/v1.0.16/zenith-v1.0.16.apk');
+  check('manifest: size and cleaned notes', m.status === 'available' ? [m.info.sizeBytes, m.info.notes] : null, [2048, 'faster']);
+  check('manifest: the rate-limited API is not called', calls.some((c) => c.includes('api.github.com')), false);
+  manifest = null; redirectTo = 'https://github.com/o/r/releases/tag/v1.0.17';
+  const rd = await u.checkForUpdate();
+  check('no manifest + API 403: falls back to the latest-release redirect', rd.status === 'available' ? rd.info.build : 0, 17);
+  check('redirect: APK URL follows the release naming', rd.status === 'available' ? rd.info.url : '', 'https://github.com/o/r/releases/download/v1.0.17/zenith-v1.0.17.apk');
+  redirectTo = null;
+  const rl = await u.checkForUpdate();
+  check('everything rate limited: clear message', rl.status === 'error' && /rate-limiting/.test(rl.message), true);
   status = 200; release = rel('build-15');
 
   // automatic check is throttled to once per few hours

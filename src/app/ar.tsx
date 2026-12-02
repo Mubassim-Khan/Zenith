@@ -45,9 +45,9 @@ export default function AR() {
   const [sel, setSel] = useState<string | null>(targetParam ?? null);
   const [calib, setCalib] = useState(false);
   const [dragged, setDragged] = useState(false);
-  const o = useOrientation(true, s.compassOffset);
+  const o = useOrientation(true, s.compassOffset, s.gyroSmoothing);
   // what the camera overlay actually uses: the sensor pose eased toward its latest value, so the overlay does not shake
-  const sm = useSmoothPose(o.heading, o.pitch, o.mode === 'sensors');
+  const sm = useSmoothPose(o.getPose, o.mode === 'sensors', o);
   const accent = c.accent;
 
   // ---- sky scene (stars, constellations, planets) for the overlay
@@ -159,7 +159,7 @@ export default function AR() {
     if (len < 0.5) return null;
     return { ang: Math.atan2(dy, dx), x: tp.x + (dx / len) * 66, y: tp.y + (dy / len) * 66 };
   }, [tp, ahead, cam]);
-  const rollDeg = o.mode === 'sensors' ? -o.roll : 0;
+  const rollDeg = o.mode === 'sensors' ? -sm.roll : 0;
   const sunUp = sunAlt > 0;
   const alignSun = () => { tap(); setSettings({ compassOffset: Math.round(wrap180(a.bodies.find((b) => b.id === 'sun')!.az - o.rawHeading) * 10) / 10 }); setCalib(false); };
 
@@ -204,7 +204,7 @@ export default function AR() {
           <Text style={{ fontFamily: F.mono, fontSize: 12, color: INK, opacity: 0.85 }}>{Math.round(wrap360(o.heading))}° {cardinal8(o.heading)} · {Math.round(o.pitch)}° up</Text>
           <GlassIcon label="Compass" active={calib} accent={accent} onPress={() => { tap(); setCalib((v) => !v); }}><Ionicons name="compass-outline" size={19} color={calib ? accent : INK} /></GlassIcon>
         </View>
-        <Compass width={size.w - space.lg * 2} heading={o.heading} targetAz={guide ? (target?.az ?? target?.appearAz ?? null) : null} color={color} sunAz={sunUp ? a.bodies.find((b) => b.id === 'sun')!.az : null} />
+        <Compass width={size.w - space.lg * 2} heading={sm.heading} targetAz={guide ? (target?.az ?? target?.appearAz ?? null) : null} color={color} sunAz={sunUp ? a.bodies.find((b) => b.id === 'sun')!.az : null} />
         <Glass scheme="dark" strong radius={radius.lg} style={[styles.guide, { borderWidth: StyleSheet.hairlineWidth, borderColor: alpha(color.startsWith('#') ? color : '#D97757', 0.5) }]}>
           <Ionicons name={onTarget ? 'checkmark-circle' : target?.appearT && !tp ? 'time-outline' : 'arrow-up'} size={22} color={onTarget ? c.good : color}
             style={!onTarget && tp && guide ? { transform: [{ rotate: `${(Math.atan2(guide.dAz, guide.dEl) * 180) / Math.PI}deg` }] } : undefined} />

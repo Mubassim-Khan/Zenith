@@ -80,6 +80,25 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "dist/zenith-v${{ steps.version.outputs.v }}.apk"
           ls -lh dist
 
+      # latest.json: what the in-app updater reads. It is fetched from releases/latest/download/latest.json, which GitHub serves
+      # from its download CDN with no rate limit (the REST API allows only 60 anonymous calls an hour per IP, and phones on
+      # mobile data share IPs, so update checks kept failing with "rate limited").
+      - name: Write the update manifest
+        env:
+          VERSION: ${{ steps.version.outputs.v }}
+          BUILD: ${{ github.run_number }}
+          NOTES: ${{ github.event.head_commit.message || 'Manual build' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION, apk = `zenith-v${v}.apk`;
+            fs.writeFileSync("dist/latest.json", JSON.stringify({
+              tag: `v${v}`, version: v, build: Number(process.env.BUILD), name: `Zenith v${v}`,
+              apk, size: fs.statSync(`dist/${apk}`).size, notes: process.env.NOTES, publishedAt: new Date().toISOString(),
+            }, null, 2));
+          '
+          cat dist/latest.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: zenith-apk
@@ -96,5 +115,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Zenith v${{ steps.version.outputs.v }}
           body: ${{ github.event.head_commit.message || 'Manual build' }}
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/latest.json
           make_latest: true
