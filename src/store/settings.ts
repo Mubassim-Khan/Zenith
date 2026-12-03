@@ -38,6 +38,17 @@ export type Settings = {
   mapScope: 'world' | 'nearby';
   mapFilter: 'air' | 'sat' | 'all';
   mapStyle: 'minimal' | 'satellite' | 'light';
+  /** Map tab: which satellite families to draw (empty = all) */
+  mapSatTypes: string[];
+  /** NORAD ids of satellites to be notified about on every pass */
+  watch: number[];
+  /** automatic pass alerts: anything passing nearly overhead, and any pass you can see with your eyes */
+  alerts: { overhead: boolean; visible: boolean };
+  /** Earth tab: imagery layer and place-name labels */
+  earthLayer: 'detail' | 'today' | 'live' | 'infrared' | 'night';
+  earthLabels: boolean;
+  /** Earth tab: show the "when was this taken" card (false = a small pill that opens it) */
+  earthCard: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -60,6 +71,12 @@ export const DEFAULTS: Settings = {
   mapScope: 'world',
   mapFilter: 'all',
   mapStyle: 'minimal',
+  mapSatTypes: [],
+  watch: [],
+  alerts: { overhead: false, visible: false },
+  earthLayer: 'today',
+  earthLabels: true,
+  earthCard: true,
 };
 
 const KEY = 'zenith:settings:v1';

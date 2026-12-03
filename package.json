@@ -12,6 +12,7 @@
     "@shopify/react-native-skia": "2.14.0",
     "astronomy-engine": "^2.1.19",
     "expo": "~58.1.0",
+    "expo-application": "~58.1.2",
     "expo-blur": "~58.0.6",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
@@ -60,7 +61,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "tsx __tests__/verify.ts && tsx __tests__/astro.ts && tsx __tests__/orientation.ts && tsx __tests__/updater.ts",
+    "test": "tsx __tests__/verify.ts && tsx __tests__/astro.ts && tsx __tests__/orientation.ts && tsx __tests__/updater.ts && tsx __tests__/details.ts",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
   },

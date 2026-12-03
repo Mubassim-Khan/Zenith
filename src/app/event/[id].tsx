@@ -58,7 +58,7 @@ export default function EventDetail() {
         {where.length === 2 ? <StatGrid items={[{ label: 'Look', value: cardinal((where[0].az + where[1].az) / 2) }, { label: 'Height', value: `${Math.round((where[0].alt + where[1].alt) / 2)}°` }]} /> : null}
         <Button title={reminderId ? 'Reminder set · tap to cancel' : 'Remind me an hour before'} icon={reminderId ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} />
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
-        {where[0] && where[0].id !== 'sun' ? <Button title="Find it with the camera" icon="scan" onPress={() => openAR(`body-${where[0].id}`)} /> : null}
+        {where[0] && where[0].id !== 'sun' ? <Button title="Find it with the camera" icon="camera" onPress={() => openAR(`body-${where[0].id}`)} /> : null}
       </Screen>
     </View>
   );

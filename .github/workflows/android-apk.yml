@@ -32,6 +32,10 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 75 # the first build has no caches and compiles React Native's native code from scratch
+    # Job-wide, not just on prebuild: Gradle bundles the JavaScript later and re-reads app.config.js, and without
+    # BUILD_NUMBER there the app's embedded config said version 1.0.0 / build 0, so it kept offering itself as an update.
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +63,6 @@ jobs:
       - run: npx expo prebuild --platform android --no-install
         env:
           CI: '1'
-          BUILD_NUMBER: ${{ github.run_number }}
 
       - name: Build release APK
         working-directory: android

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { BodyDot, EventItem, Glyph, openAR, openBody, openObject, openPass, UpcomingRow } from '@/components/kit';
-import { Button, Card, Empty, Header, IconButton, Item, Loading, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
+import { Button, Card, Empty, Header, Item, Loading, Row, Screen, Section, SkeletonCard, StatGrid, T, Tag } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta } from '@/lib/astro';
@@ -63,14 +63,13 @@ export default function Tonight() {
       <Header
         eyebrow={`${new Date(t.now).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${t.observer ? `${Math.abs(t.observer.lat).toFixed(1)}°${t.observer.lat >= 0 ? 'N' : 'S'} ${Math.abs(t.observer.lon).toFixed(1)}°${t.observer.lon >= 0 ? 'E' : 'W'}` : 'locating…'}`}
         title="Tonight"
-        right={<IconButton name="settings-outline" onPress={() => router.push('/settings')} label="Settings" />}
       />
 
       {!t.observer ? (
         <Card>
-          {t.locStatus === 'loading' ? <Loading label="Finding your location…" /> : (
+          {t.locStatus === 'loading' ? <Loading label="Finding your location…" rows={1} tile={false} /> : (
             <Empty icon="location-outline" title="Where are you?" body="Allow location access, or enter your coordinates, to see your sky."
-              action={<Button title="Set location" small onPress={() => router.push('/settings')} style={{ marginTop: space.md }} />} />
+              action={<Button title="Set location" small onPress={() => router.push({ pathname: '/settings/[section]', params: { section: 'location' } })} style={{ marginTop: space.md }} />} />
           )}
         </Card>
       ) : null}
@@ -84,7 +83,12 @@ export default function Tonight() {
           { label: n.moonName, value: `${Math.round(n.moonIllum * 100)}%`, unit: 'lit' },
           { label: 'Dark-sky score', value: `${n.darkScore}`, unit: '/ 10', color: n.darkScore >= 7 ? c.good : n.darkScore >= 4 ? c.text : c.warn },
         ]} />
-      ) : t.observer ? <Loading label="Reading tonight’s sky…" /> : null}
+      ) : t.observer ? (
+        <View style={{ gap: space.md }}>
+          <Row gap={space.md}><View style={{ flex: 1 }}><SkeletonCard lines={2} /></View><View style={{ flex: 1 }}><SkeletonCard lines={2} /></View></Row>
+          <Row gap={space.md}><View style={{ flex: 1 }}><SkeletonCard lines={2} /></View><View style={{ flex: 1 }}><SkeletonCard lines={2} /></View></Row>
+        </View>
+      ) : null}
 
       {hero ? (
         <Card tone={kindColor(c, hero.kind)}>
@@ -98,7 +102,7 @@ export default function Tonight() {
           </Text>
           <T v="body">{describeEvent(hero)}</T>
           <Row gap={space.sm} style={{ marginTop: space.lg }}>
-            <Button title="Guide me" icon="scan" onPress={() => openAR(hero.id)} style={{ flex: 1 }} />
+            <Button title="Guide me" icon="camera" onPress={() => openAR(hero.id)} style={{ flex: 1 }} />
             <Button title="Details" kind="secondary" onPress={() => (hero.passId ? openPass(hero.passId) : openObject(hero.id))} style={{ flex: 0.6 }} />
           </Row>
         </Card>

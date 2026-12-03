@@ -14,9 +14,11 @@ import { LogBox, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BRAND, LaunchIntro } from '@/components/Logo';
+import { ThemeTransitionProvider } from '@/components/ThemeTransition';
 import { UpdateGate } from '@/components/UpdatePrompt';
 import { markReady, useBoot } from '@/lib/boot';
 import { AstroProvider } from '@/hooks/astro';
+import { AlertSync } from '@/hooks/useAlertSync';
 import { TrackerProvider, useTracker } from '@/hooks/tracker';
 import { configureNotifications } from '@/lib/reminders';
 import { hydrateSettings, useSettings } from '@/store/settings';
@@ -77,9 +79,12 @@ export default function RootLayout() {
         <ThemeProvider>
           <TrackerProvider>
             <AstroProvider>
+              <ThemeTransitionProvider>
               <Shell />
               {!introDone ? <Boot onDone={finishIntro} /> : null}
               <UpdateGate enabled={introDone && settings.onboarded} />
+              <AlertSync enabled={introDone && settings.onboarded} />
+              </ThemeTransitionProvider>
             </AstroProvider>
           </TrackerProvider>
         </ThemeProvider>

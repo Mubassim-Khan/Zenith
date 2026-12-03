@@ -265,9 +265,10 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   // only the half of the horizon in front of the viewer: points behind project to the far side and would zig-zag
   for (let a = -105; a <= 105; a += 1.5) { const q = pr.p(enu(view.az + a, 0)); if (q && Math.abs(q[0] - w / 2) < w * 4) pts.push(q); }
   if (pts.length > 2) {
-    if (!transparent && SO.ground && !drawGround(cv, view, pr.scale, shade(sky(sunAlt, c, mode)[1], 0.38), col(c.ground, 0.98))) {
-      // fallback (no runtime shaders): fill under the horizon polyline
-      const gp = paint(); gp.setColor(col(c.ground, 0.97));
+    const g = grass(sunAlt, mode);
+    if (!transparent && SO.ground && !drawGround(cv, view, pr.scale, shade(sky(sunAlt, c, mode)[1], 0.55), g)) {
+      // fallback (no runtime shaders): fill under the horizon polyline with the grass colour
+      const gp = paint(); gp.setColor(col(g.flat, 0.98));
       const path = Skia.PathBuilder.Make();
       path.moveTo(pts[0][0], h + 4000);
       for (const q of pts) path.lineTo(q[0], q[1]);
@@ -302,18 +303,51 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   }
 }
 
+/** Grass colours for the light: bright green by day, warm at golden hour, grey-green at dusk, blue-black at night. */
+type Grass = { light: number[]; dark: number[]; flat: string };
+const GRASS_KEYS: [number, string, string][] = [
+  // sun altitude, lit blades, shadowed base
+  [-18, '#1B2721', '#080C0A'],
+  [-10, '#24352B', '#0B120D'],
+  [-4, '#33452F', '#121A10'],
+  [2, '#6E7A35', '#2A3315'],
+  [10, '#6A9A3A', '#2C4F1A'],
+  [30, '#79B045', '#335C1E'],
+];
+const hex3 = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+function grass(sunAlt: number, mode: Mode): Grass {
+  if (mode === 'red') return { light: [0.2, 0.035, 0.03], dark: [0.05, 0.008, 0.006], flat: '#0E0302' };
+  const k = GRASS_KEYS;
+  let i = 0;
+  while (i < k.length - 2 && sunAlt > k[i + 1][0]) i++;
+  const t = Math.max(0, Math.min(1, (sunAlt - k[i][0]) / (k[i + 1][0] - k[i][0])));
+  const mix = (a: string, b: string) => hex3(a).map((v, j) => v + (hex3(b)[j] - v) * t);
+  const light = mix(k[i][1], k[i + 1][1]), dark = mix(k[i][2], k[i + 1][2]);
+  const flat = '#' + dark.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  return { light, dark, flat };
+}
+
 /**
  * The ground, shaded per pixel: every pixel is turned back into a sky direction (inverse stereographic projection) and
  * painted when that direction is below the horizon. Exact for any pose, including a phone pointed straight at the floor,
- * which a "fill under the horizon line" polygon can't express. It fades from a horizon glow into the ground colour with depth.
+ * which a "fill under the horizon line" polygon can't express.
+ * It is a grassy field: each ground pixel is projected onto a flat plane under the viewer, so the noise that draws the
+ * grass is in perspective (coarse tufts at your feet, fine texture towards the horizon), with thin blade streaks on top and
+ * a haze of the horizon sky colour in the distance. The colours follow the Sun (see `grass`).
  */
 let groundFx: ReturnType<typeof Skia.RuntimeEffect.Make> | undefined;
-function drawGround(cv: SkCanvas, view: View, scale: number, horizon: Float32Array, ground: Float32Array): boolean {
+function drawGround(cv: SkCanvas, view: View, scale: number, horizon: Float32Array, g: Grass): boolean {
   if (view.proj !== 'stereo') return false;
   if (groundFx === undefined) {
     groundFx = Skia.RuntimeEffect.Make(`
       uniform float2 res; uniform float scale; uniform float3 f; uniform float3 r; uniform float3 u;
-      uniform float4 horizon; uniform float4 ground;
+      uniform float4 horizon; uniform float3 lit; uniform float3 base;
+      float hash(float2 q) { q = fract(q * float2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
+      float noise(float2 q) {
+        float2 i = floor(q); float2 w = fract(q); w = w * w * (3.0 - 2.0 * w);
+        return mix(mix(hash(i), hash(i + float2(1, 0)), w.x), mix(hash(i + float2(0, 1)), hash(i + float2(1, 1)), w.x), w.y);
+      }
+      float fbm(float2 q) { float v = 0.0; float a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(q); q *= 2.03; a *= 0.5; } return v; }
       half4 main(float2 p) {
         float X = (p.x - res.x * 0.5) / scale;
         float Y = -(p.y - res.y * 0.5) / scale;
@@ -322,9 +356,26 @@ function drawGround(cv: SkCanvas, view: View, scale: number, horizon: Float32Arr
         float s = rho > 0.000001 ? sin(c) / rho : 1.0;
         float3 d = cos(c) * f + s * (X * r + Y * u);
         float a = smoothstep(0.0, -0.004, d.z);
-        float4 col = mix(horizon, ground, smoothstep(0.0, -0.6, d.z));
-        float al = col.a * a;
-        return half4(half3(col.rgb * al), half(al));
+        if (a <= 0.0) return half4(0);
+        // where this ray meets a flat field 1.6 m below the eye
+        float depth = max(-d.z, 0.012);
+        float2 gp = d.xy / depth * 1.6;
+        float dist = length(gp);
+        // patches of lighter and darker grass, then finer clumps
+        float patches = fbm(gp * 0.18);
+        float clumps = fbm(gp * 1.7 + 7.0);
+        // blades: thin streaks in screen space, fading out where the field is far away and too fine to resolve
+        float blades = noise(float2(p.x * 0.55, p.y * 0.06)) * smoothstep(0.02, 0.35, depth);
+        float v = clamp(0.25 + 0.55 * patches + 0.25 * (clumps - 0.5) + 0.3 * (blades - 0.5), 0.0, 1.0);
+        float3 col = mix(base, lit, v);
+        // a little warmth and dryness in places
+        col *= 1.0 + 0.08 * (noise(gp * 0.05 + 3.0) - 0.5);
+        // distance haze into the horizon sky colour
+        float haze = 1.0 - exp(-dist * 0.012);
+        col = mix(col, horizon.rgb, clamp(haze, 0.0, 0.85));
+        // slightly darker right under the viewer (own shadow, looking down)
+        col *= mix(1.0, 0.8, smoothstep(0.6, 1.0, depth));
+        return half4(half3(col * a), half(a));
       }`);
   }
   if (!groundFx) return false;
@@ -332,7 +383,7 @@ function drawGround(cv: SkCanvas, view: View, scale: number, horizon: Float32Arr
   const f = [Math.sin(h) * Math.cos(pt), Math.cos(h) * Math.cos(pt), Math.sin(pt)];
   const r = [Math.cos(h), -Math.sin(h), 0];
   const u = [-Math.sin(h) * Math.sin(pt), -Math.cos(h) * Math.sin(pt), Math.cos(pt)];
-  const shader = groundFx.makeShader([view.w, view.h, scale, ...f, ...r, ...u, ...Array.from(horizon), ...Array.from(ground)]);
+  const shader = groundFx.makeShader([view.w, view.h, scale, ...f, ...r, ...u, ...Array.from(horizon), ...g.light, ...g.dark]);
   const p = Skia.Paint(); p.setShader(shader);
   cv.drawRect(Skia.XYWHRect(0, 0, view.w, view.h), p);
   return true;

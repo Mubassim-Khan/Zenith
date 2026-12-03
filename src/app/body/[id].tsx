@@ -3,7 +3,8 @@ import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { AltitudeChart } from '@/components/AltitudeChart';
 import { BodyDot, EventItem, Glyph, openAR, openBody } from '@/components/kit';
-import { BackBar, Button, Empty, Item, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
+import { BackBar, Button, Empty, Item, Row, Screen, Section, Skeleton, StatGrid, T, Tag } from '@/components/ui';
+import { constellationAt, constellationFamily, distanceFromParallax, fmtBigKm, fmtLy, starKind, useStarInfo } from '@/lib/stars';
 import { useAstro } from '@/hooks/astro';
 import { useTracker } from '@/hooks/tracker';
 import {
@@ -96,7 +97,7 @@ function SolarDetail({ id }: { id: BodyId }) {
 
         {events.length ? <Section label="Coming events">{events.map((e) => <EventItem key={e.id} e={e} hour12={s.hour12} />)}</Section> : null}
 
-        {id !== 'sun' ? <Button title="Find it with the camera" icon="scan" onPress={() => openAR(`body-${id}`)} /> : null}
+        {id !== 'sun' ? <Button title="Find it with the camera" icon="camera" onPress={() => openAR(`body-${id}`)} /> : null}
       </Screen>
     </View>
   );
@@ -116,7 +117,8 @@ function StarDetail({ hip }: { hip: number }) {
   const v = useMemo(() => (star && t.observer && a.night ? fixedObjectVisibility(star.ra, star.dec, t.observer, a.night) : null), [star, t.observer, a.night]);
   const series = useMemo(() => (star && t.observer && a.night ? altitudeSeriesFixed(star.ra, star.dec, t.observer, ...chartRange(a.night)) : []), [star, t.observer, a.night]);
   if (!star) return <Screen><BackBar /><Empty icon="star-outline" title="Star not found" body="It may be fainter than the catalogue limit." /></Screen>;
-  const con = star.con ? constellationById(star.con) : undefined;
+  const at = constellationAt(star.ra, star.dec);
+  const con = constellationById(star.con ?? at?.id ?? '') ?? undefined;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <BackBar />
@@ -126,6 +128,7 @@ function StarDetail({ hip }: { hip: number }) {
           <T v="display">{star.name ?? `HIP ${star.hip}`}</T>
           <T v="body">Magnitude {star.mag.toFixed(2)}, {brightnessWord(star.mag)} to the naked eye. Colour index {star.bv.toFixed(2)} ({star.bv < 0.3 ? 'blue-white' : star.bv < 0.8 ? 'white-yellow' : star.bv < 1.3 ? 'orange' : 'red'}).</T>
         </View>
+        <StarFacts hip={star.hip} bv={star.bv} conId={con?.id ?? at?.id} conName={con?.name ?? at?.name} />
         {v ? (
           <StatGrid items={[
             { label: 'Tonight', value: v.status === 'never' ? 'Never rises' : v.visibleFrom ? `${fmtClock(v.visibleFrom, s.hour12)}–${fmtClock(v.visibleTo!, s.hour12)}` : v.status === 'circumpolar' ? 'All night' : 'Not dark-sky', color: v.visibleFrom ? c.good : c.text3 },
@@ -139,7 +142,7 @@ function StarDetail({ hip }: { hip: number }) {
         {a.night && series.length ? <View style={{ gap: space.sm }}><T v="label">Height above your horizon tonight</T><AltitudeChart samples={series} night={a.night} color={mode === 'red' ? c.text : c.star} hour12={s.hour12} now={t.now} minAlt={15} /></View> : null}
         <T v="small">A star is best when it crosses your meridian (due south or north) around midnight. That happens in {v?.bestMonth ?? '—'}. Each month it rises about two hours earlier.</T>
         {con ? <Button title={`Open ${con.name}`} kind="secondary" onPress={() => openBody(`con-${con.id}`)} /> : null}
-        <Button title="Find it with the camera" icon="scan" onPress={() => openAR(`star-${star.hip}`)} />
+        <Button title="Find it with the camera" icon="camera" onPress={() => openAR(`star-${star.hip}`)} />
       </Screen>
     </View>
   );
@@ -174,3 +177,68 @@ function ConstellationDetail({ id }: { id: string }) {
     </View>
   );
 }
+
+/** Distance, kind of star, constellation family and cluster membership. */
+function StarFacts({ hip, bv, conId, conName }: { hip: number; bv: number; conId?: string; conName?: string }) {
+  const { c } = useTheme();
+  const info = useStarInfo(hip);
+  const loaded = info && info !== 'offline' ? info : null;
+  const dist = distanceFromParallax(loaded?.plx);
+  const kind = starKind(loaded?.sp, bv);
+  const fam = conId ? constellationFamily(conId) : undefined;
+  const leftYear = dist ? new Date().getFullYear() - Math.round(dist.ly) : null;
+  return (
+    <>
+      <Section label="How far away">
+        <View style={{ padding: space.lg, gap: 6 }}>
+          {info === undefined ? (
+            <><Skeleton width="55%" height={34} r={8} /><Skeleton width="80%" height={12} /></>
+          ) : dist ? (
+            <>
+              <Row gap={8} style={{ alignItems: 'baseline' }}>
+                <Text style={{ fontFamily: F.serif, fontSize: 40, color: c.text }}>{fmtLy(dist.ly)}</Text>
+                <T v="body">light-years{dist.uncertain ? ' (rough)' : ''}</T>
+              </Row>
+              <T v="body">{fmtBigKm(dist.km)} · {dist.pc < 100 ? dist.pc.toFixed(1) : Math.round(dist.pc).toLocaleString()} parsecs</T>
+              <T v="small">{leftYear != null && leftYear > -10000
+                ? `The light you see tonight left it ${leftYear > 0 ? `around ${leftYear}` : `about ${Math.round(dist.ly).toLocaleString()} years ago`}.`
+                : `The light you see tonight left it about ${Math.round(dist.ly).toLocaleString()} years ago.`}</T>
+            </>
+          ) : (
+            <T v="small">{info === 'offline' ? 'Distance needs an internet connection the first time (from the SIMBAD star database); it is remembered after that.' : 'No reliable parallax is published for this star, so its distance is not known precisely.'}</T>
+          )}
+        </View>
+      </Section>
+
+      <Section label="What kind of star">
+        <View style={{ padding: space.lg, gap: 8 }}>
+          {info === undefined ? <><Skeleton width="60%" height={16} /><Skeleton width="90%" height={12} /></> : (
+            <>
+              <T v="heading">{kind.title}</T>
+              {kind.about ? <T v="body">{cap1(kind.about)}.</T> : null}
+              <StatGrid items={[
+                { label: 'Spectral type', value: loaded?.sp ?? `${kind.letter} (from colour)` },
+                { label: 'Surface', value: kind.temp },
+                ...(loaded?.otype ? [{ label: 'Type', value: loaded.otype }] : []),
+                ...(loaded?.id ? [{ label: 'Catalogue', value: loaded.id }] : []),
+              ]} />
+            </>
+          )}
+        </View>
+      </Section>
+
+      <Section label="Family">
+        <View style={{ padding: space.lg, gap: 8 }}>
+          {conName ? <T v="body">In <T v="heading">{conName}</T>{fam ? <>, part of the <T v="heading">{fam.name}</T> of constellations. {fam.blurb}</> : '.'}</T> : null}
+          {info === undefined ? <Skeleton width="70%" height={12} /> : loaded?.groups.length ? loaded.groups.map((g) => (
+            <Row key={g.name} gap={8}>
+              <Tag label={g.type} />
+              <T v="body" style={{ flex: 1 }}>Member of {g.name}{g.membership != null && g.membership < 100 ? ` (${g.membership}% likely)` : ''}</T>
+            </Row>
+          )) : <T v="small">{info === 'offline' ? 'Cluster membership needs an internet connection.' : 'Not known to belong to a star cluster or moving group.'}</T>}
+        </View>
+      </Section>
+    </>
+  );
+}
+const cap1 = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);

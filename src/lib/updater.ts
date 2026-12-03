@@ -6,15 +6,19 @@
  * which the workflow guarantees.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { buildNumber?: number; updateRepo?: string };
-export const CURRENT_BUILD = Number(extra.buildNumber ?? 0);
+// The installed APK's own versionCode / versionName are the truth: the JS bundle's embedded config can miss BUILD_NUMBER
+// (it did, so every build reported itself as 1.0.0 and the updater kept offering the version already installed).
+const nativeBuild = Number(Application.nativeBuildVersion ?? 0) || 0;
+export const CURRENT_BUILD = Math.max(nativeBuild, Number(extra.buildNumber ?? 0) || 0);
 /** e.g. "1.0.7" for an installed CI build */
-export const CURRENT_VERSION = Constants.expoConfig?.version ?? '';
+export const CURRENT_VERSION = (Platform.OS !== 'web' && Application.nativeApplicationVersion) || Constants.expoConfig?.version || '';
 const REPO = extra.updateRepo ?? 'Mubassim-Khan/Zenith';
 
 export type UpdateInfo = {

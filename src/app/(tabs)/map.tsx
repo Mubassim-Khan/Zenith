@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openAR, openObject } from '@/components/kit';
 import { Glass, GlassIcon, Squish } from '@/components/glass';
@@ -15,6 +15,8 @@ import { flightProgress } from '@/lib/adsb';
 import { flightLevel, fmtClock, fmtDist, fmtSpeedKmh } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
 import { makeCtx, satLook } from '@/lib/orbit';
+import { classify, SAT_TYPES, typeMeta, type SatType } from '@/lib/satinfo';
+import type { IconName } from '@/components/ui';
 import { setSettings, useSettings } from '@/store/settings';
 import { F, kindColor, radius, space, useTheme } from '@/theme';
 
@@ -24,7 +26,7 @@ type Obj = ReturnType<typeof useTracker>['objects'][number];
 const WORLD_MS = 2000;
 
 /** Every loaded satellite, wherever it is on Earth, recomputed every couple of seconds (only while worldwide mode is on). */
-function useWorldSats(on: boolean) {
+function useWorldSats(on: boolean, keep: (norad: number) => boolean) {
   const t = useTracker();
   const bucket = on ? Math.floor(t.now / WORLD_MS) : 0;
   return useMemo(() => {
@@ -32,12 +34,13 @@ function useWorldSats(on: boolean) {
     const ctx = makeCtx(new Date(bucket * WORLD_MS), t.observer ?? { lat: 0, lon: 0, altM: 0 });
     const out: Obj[] = [];
     for (const d of t.satDefs.values()) {
+      if (!keep(d.norad)) continue;
       const l = satLook(d, ctx);
       if (!l || !Number.isFinite(l.lat) || !Number.isFinite(l.lon)) continue;
       out.push({ kind: 'sat', id: `sat-${d.norad}`, name: d.name, sub: `NORAD ${d.norad}`, az: l.az, el: l.el, rangeKm: l.range, altKm: l.altKm, speedKmh: l.speedKms * 3600, lat: l.lat, lon: l.lon, sunlit: l.sunlit });
     }
     return out;
-  }, [on, bucket, t.satDefs, t.observer]);
+  }, [on, bucket, t.satDefs, t.observer, keep]);
 }
 
 export default function MapScreen() {
@@ -52,10 +55,32 @@ export default function MapScreen() {
   const [sel, setSel] = useState<string | null>(null);
   const showSats = filter !== 'air';
   const worldOn = showSats && scope === 'world';
-  const world = useWorldSats(worldOn);
+  // satellite families (station, comms, navigation…), worked out once per loaded catalogue
+  const typeOf = useMemo(() => {
+    const m = new Map<number, SatType>();
+    for (const d of t.satDefs.values()) m.set(d.norad, classify(d.name, d.group));
+    return m;
+  }, [t.satDefs]);
+  const typeCounts = useMemo(() => {
+    const m = new Map<SatType, number>();
+    for (const v of typeOf.values()) m.set(v, (m.get(v) ?? 0) + 1);
+    return m;
+  }, [typeOf]);
+  const typesKey = s.mapSatTypes.join(',');
+  const keep = React.useCallback((norad: number) => {
+    if (!typesKey) return true;
+    return typesKey.split(',').includes(typeOf.get(norad) ?? 'other');
+  }, [typesKey, typeOf]);
+  const [typesOpen, setTypesOpen] = useState(false);
+  const toggleType = (id: SatType) => {
+    const cur = s.mapSatTypes;
+    setSel(null);
+    setSettings({ mapSatTypes: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+  };
+  const world = useWorldSats(worldOn, keep);
 
   // aircraft are always local; satellites are either those above your horizon or (worldwide) a separate, lighter layer
-  const objects = useMemo(() => t.objects.filter((x) => (x.kind === 'air' ? filter !== 'sat' : showSats && !worldOn && x.el > 0)), [t.objects, filter, showSats, worldOn]);
+  const objects = useMemo(() => t.objects.filter((x) => (x.kind === 'air' ? filter !== 'sat' : showSats && !worldOn && x.el > 0 && keep(Number(x.id.slice(4))))), [t.objects, filter, showSats, worldOn, keep]);
   // a selection that is no longer on the map (filter or scope changed, aircraft out of range) simply shows no card
   const o = t.objects.find((x) => x.id === sel) ?? (worldOn ? world.find((x) => x.id === sel) : undefined);
   const ahead = useTrail(o, 900).ground;
@@ -76,7 +101,8 @@ export default function MapScreen() {
     return pts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o?.id, o?.lat, o?.lon, track, t.planeFetchedAt]);
-  const count = { air: t.objects.filter((x) => x.kind === 'air').length, sat: worldOn ? world.length : t.objects.filter((x) => x.kind === 'sat' && x.el > 0).length };
+  const count = { air: t.objects.filter((x) => x.kind === 'air').length, sat: worldOn ? world.length : objects.filter((x) => x.kind === 'sat').length };
+  const selType = o?.kind === 'sat' ? typeMeta(typeOf.get(Number(o.id.slice(4))) ?? 'other') : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0B0B0A' }}>
@@ -112,7 +138,29 @@ export default function MapScreen() {
                   <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: scope === v ? '#EDE9E1' : 'rgba(237,233,225,0.55)' }}>{v === 'world' ? 'Worldwide' : 'Above me'}</Text>
                 </Squish>
               ))}
+              <View style={{ flex: 1 }} />
+              <Squish onPress={() => { tap(); setTypesOpen(!typesOpen); }} scaleTo={0.92} accessibilityRole="button" accessibilityLabel="Filter satellite types"
+                style={[styles.scope, typesOpen || s.mapSatTypes.length ? styles.scopeOn : null]}>
+                <Ionicons name="funnel-outline" size={12} color={s.mapSatTypes.length ? c.accent : '#EDE9E1'} />
+                <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: '#EDE9E1' }}>{s.mapSatTypes.length ? `${s.mapSatTypes.length} types` : 'Types'}</Text>
+              </Squish>
             </Row>
+          ) : null}
+          {showSats && typesOpen ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8, marginHorizontal: -space.md }} contentContainerStyle={{ gap: 6, paddingHorizontal: space.md }}>
+              <Squish onPress={() => { tap(); setSel(null); setSettings({ mapSatTypes: [] }); }} scaleTo={0.92} style={[styles.scope, !s.mapSatTypes.length ? styles.scopeOn : null]}>
+                <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: '#EDE9E1' }}>All</Text>
+              </Squish>
+              {SAT_TYPES.filter((x) => typeCounts.get(x.id)).map((x) => {
+                const on = s.mapSatTypes.includes(x.id);
+                return (
+                  <Squish key={x.id} onPress={() => { tap(); toggleType(x.id); }} scaleTo={0.92} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.scope, on ? styles.scopeOn : null]}>
+                    <Ionicons name={x.icon as IconName} size={12} color={on ? c.accent : 'rgba(237,233,225,0.7)'} />
+                    <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: on ? '#EDE9E1' : 'rgba(237,233,225,0.7)' }}>{x.label} {typeCounts.get(x.id)}</Text>
+                  </Squish>
+                );
+              })}
+            </ScrollView>
           ) : null}
         </Glass>
       </View>
@@ -120,7 +168,7 @@ export default function MapScreen() {
       {o ? (
         <Glass scheme="dark" strong radius={radius.lg} style={[styles.sheet, { bottom: insets.bottom + 92 }]}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Tag label={o.kind === 'air' ? (o.type ?? 'Aircraft') : 'Satellite'} color={kindColor(c, o.kind)} />
+            <Tag label={o.kind === 'air' ? (o.type ?? 'Aircraft') : selType?.label ?? 'Satellite'} icon={selType ? selType.icon as IconName : undefined} color={kindColor(c, o.kind)} />
             <Squish onPress={() => setSel(null)} hitSlop={10} scaleTo={0.8}><Ionicons name="close" size={18} color="rgba(237,233,225,0.6)" /></Squish>
           </Row>
           <Row style={{ justifyContent: 'space-between', marginTop: 8, alignItems: 'flex-end' }}>
@@ -149,7 +197,7 @@ export default function MapScreen() {
             ]} />
           </View>
           <Row gap={space.sm} style={{ marginTop: space.md }}>
-            <Button title="Find in sky" icon="scan" small onPress={() => openAR(o.id)} style={{ flex: 1 }} />
+            <Button title="Find in sky" icon="camera" small onPress={() => openAR(o.id)} style={{ flex: 1 }} />
             <Button title="Details" small kind="glass" onPress={() => openObject(o.id)} style={{ flex: 1 }} />
           </Row>
         </Glass>

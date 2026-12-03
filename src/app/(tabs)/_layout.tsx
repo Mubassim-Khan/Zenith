@@ -14,12 +14,14 @@ type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const META: Record<string, { label: string; on: Icon; off: Icon }> = {
   index: { label: 'Tonight', on: 'moon', off: 'moon-outline' },
   sky: { label: 'Sky', on: 'sparkles', off: 'sparkles-outline' },
-  camera: { label: 'Look', on: 'scan', off: 'scan' },
-  map: { label: 'Map', on: 'globe', off: 'globe-outline' },
+  map: { label: 'Map', on: 'map', off: 'map-outline' },
+  camera: { label: 'Look', on: 'camera', off: 'camera' },
+  earth: { label: 'Earth', on: 'earth', off: 'earth-outline' },
   almanac: { label: 'Almanac', on: 'book', off: 'book-outline' },
+  settings: { label: 'Settings', on: 'settings', off: 'settings-outline' },
 };
 
-const BAR_H = 64, INSET = 6;
+const BAR_H = 64, INSET = 4;
 // Liquid lens: the edge moving in the direction of travel is stiffer than the trailing edge, so the lens stretches
 // toward the new tab and then settles. Both are close to critically damped: it flows, it does not bounce.
 const LEAD = { damping: 34, stiffness: 380, mass: 0.7 };
@@ -40,12 +42,12 @@ function TabItem({ i, slot, L, R, meta, c, onGrab, onPress }: {
   return (
     <Pressable style={styles.item} onPressIn={() => onGrab(true)} onPressOut={() => onGrab(false)} onPress={onPress} accessibilityRole="tab" accessibilityLabel={meta.label}>
       <Animated.View pointerEvents="none" style={[styles.layer, offStyle]}>
-        <Ionicons name={meta.off} size={21} color={c.text3} />
-        <Text style={{ fontFamily: F.sansMedium, fontSize: 10.5, color: c.text3 }}>{meta.label}</Text>
+        <Ionicons name={meta.off} size={20} color={c.text3} />
+        <Text style={{ fontFamily: F.sansMedium, fontSize: 9.5, color: c.text3 }} numberOfLines={1}>{meta.label}</Text>
       </Animated.View>
       <Animated.View pointerEvents="none" style={[styles.layer, onStyle]}>
-        <Ionicons name={meta.on} size={21} color={c.text} />
-        <Text style={{ fontFamily: F.sansSemi, fontSize: 10.5, color: c.text }}>{meta.label}</Text>
+        <Ionicons name={meta.on} size={20} color={c.text} />
+        <Text style={{ fontFamily: F.sansSemi, fontSize: 9.5, color: c.text }} numberOfLines={1}>{meta.label}</Text>
       </Animated.View>
     </Pressable>
   );
@@ -104,7 +106,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
               <View key={route.key} style={styles.item}>
                 <Squish onPress={() => { tap(); router.push('/ar'); }} scaleTo={0.86} accessibilityLabel="Open camera sky guide"
                   style={[styles.look, { backgroundColor: c.accent, shadowColor: c.accent }]}>
-                  <Ionicons name="scan" size={21} color={c.onAccent} />
+                  <Ionicons name="camera" size={21} color={c.onAccent} />
                 </Squish>
               </View>
             );
@@ -136,21 +138,24 @@ export default function TabsLayout() {
     // freezeOnBlur then stops hidden tabs re-rendering (the tracker ticks every second); it is switched on only once the intro is
     // done, because a tab frozen at mount would not render at all.
     <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, lazy: false, freezeOnBlur: introDone, sceneStyle: { backgroundColor: c.bg } }}>
+      {/* seven slots, so the camera sits exactly in the middle */}
       <Tabs.Screen name="index" />
       <Tabs.Screen name="sky" />
-      <Tabs.Screen name="camera" />
       <Tabs.Screen name="map" />
+      <Tabs.Screen name="camera" />
+      <Tabs.Screen name="earth" />
       <Tabs.Screen name="almanac" />
+      <Tabs.Screen name="settings" />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 14, right: 14 },
+  wrap: { position: 'absolute', left: 10, right: 10 },
   bar: { height: BAR_H, flexDirection: 'row', alignItems: 'center' },
   shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 22, shadowOffset: { width: 0, height: 10 } },
   lens: { position: 'absolute', top: INSET, height: BAR_H - INSET * 2 },
   item: { flex: 1, height: BAR_H, alignItems: 'center', justifyContent: 'center', gap: 2 },
   layer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  look: { width: 48, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  look: { width: 44, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
 });

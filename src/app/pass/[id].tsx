@@ -71,7 +71,7 @@ export default function PassDetail() {
         </Section>
         <StatGrid items={[{ label: 'Duration', value: fmtDuration((p.setT - p.riseT) / 1000) }, { label: 'Travels', value: `${cardinal(p.riseAz)} → ${cardinal(p.setAz)}` }]} />
 
-        <Button title="Guide me with the camera" icon="scan" onPress={() => openAR(`sat-${p.norad}`)} />
+        <Button title="Guide me with the camera" icon="camera" onPress={() => openAR(`sat-${p.norad}`)} />
         <Button title={reminderId ? 'Reminder set · tap to cancel' : `Remind me ${s.reminderMinutes} min before`} icon={reminderId ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} />
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
       </Screen>

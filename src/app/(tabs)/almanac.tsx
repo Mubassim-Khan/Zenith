@@ -138,7 +138,7 @@ function Sats() {
         <Chip label="Visible to the eye" active={visibleOnly} onPress={() => setVisibleOnly(true)} />
         <Chip label="All passes" active={!visibleOnly} onPress={() => setVisibleOnly(false)} />
       </Row>
-      {t.passProgress < 1 ? <Loading label={`Predicting passes · ${Math.round(t.passProgress * 100)}%`} /> : null}
+      {t.passProgress < 1 ? <Loading label={`Predicting passes · ${Math.round(t.passProgress * 100)}%`} rows={list.length ? 0 : 4} /> : null}
       {t.passProgress >= 1 && !list.length ? <Empty icon="moon-outline" title="Nothing bright soon" body="Satellites show up best an hour or two after sunset and before sunrise. Try “All passes”." /> : null}
       {groups.map(([day, ps]) => (
         <Section key={day} label={day}>

@@ -218,7 +218,7 @@ export default function AR() {
           <Glass scheme="dark" strong radius={radius.lg} style={styles.sheet}>
             <Text style={{ fontFamily: F.sansSemi, color: INK, fontSize: 14 }}>Compass</Text>
             <Text style={{ fontFamily: F.sans, color: 'rgba(242,238,230,0.7)', fontSize: 12.5, marginTop: 3 }}>
-              {o.mode === 'touch' ? 'No compass or motion sensor found. Drag to look around.' : `Accuracy: ${o.accuracy >= 3 ? 'high' : o.accuracy === 2 ? 'medium' : 'low (wave the phone in a figure-8)'} · ${o.source === 'fused' ? 'gyro' : 'compass'}`}
+              {o.mode === 'touch' ? 'No motion sensor is answering. Drag to look around.' : o.mode === 'starting' ? 'Waking the motion sensors…' : `Accuracy: ${o.accuracy >= 3 ? 'high' : o.accuracy === 2 ? 'medium' : 'low (wave the phone in a figure-8)'} · ${o.source === 'fused' ? 'gyro' : 'compass'}`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
               {[['◀ 2°', -2], ['2° ▶', 2]].map(([l, d]) => <Pressable key={l} style={styles.small} onPress={() => setSettings({ compassOffset: s.compassOffset + (d as number) })}><Text style={styles.smallT}>{l}</Text></Pressable>)}

@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { Accelerometer, DeviceMotion, Magnetometer } from 'expo-sensors';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { attitudeFromEuler, attitudeFromVectors, lookFrom, OneEuro, type Attitude } from '@/lib/ar';
 import { clamp, wrap180, wrap360 } from '@/lib/geo';
 
@@ -56,7 +56,7 @@ const lp = (prev: V | null, next: V, k: number): V => (prev ? { x: prev.x + (nex
  *    undefined when the phone is held upright and was the source of the shaking. It only supplies the magnetic declination
  *    (true north − magnetic north) and the calibration accuracy.
  *  - A one-euro filter removes hand tremor while still following real turns with almost no lag.
- *  - If no sensor data arrives (web, simulators) it falls back to drag-to-look.
+ *  - If there is no motion sensor at all (web, simulators) it falls back to drag-to-look; a slow first sample is waited for.
  */
 export function useOrientation(active: boolean, compassOffset: number, smoothing: Smoothing = 'balanced'): Orientation {
   const [pose, setPose] = useState({ heading: 0, pitch: 20, roll: 0, accuracy: 0, rawHeading: 0, source: 'fused' as Orientation['source'] });
@@ -87,6 +87,8 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
       up: null as V | null, // smoothed "up" in device coordinates
       mag: null as V | null, // smoothed magnetic field in device coordinates
       lastFused: 0,
+      lastSample: 0, // time of the last pose sample, for the "no sensors" fallback
+      subscribed: false, // at least one motion sensor listener is attached
     };
 
     const emit = (att: Attitude, source: Orientation['source']) => {
@@ -102,6 +104,7 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
       rawHeading.current = raw;
       const heading = wrap360(raw + offset.current);
       poseRef.current = { heading, pitch, roll, t: now };
+      st.lastSample = now;
       if (!st.got) { st.got = true; setMode('sensors'); }
       if (now - st.lastText > TEXT_MS || source !== st.source) {
         st.lastText = now; st.source = source;
@@ -126,6 +129,7 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
       if (motion) try {
         try { await DeviceMotion.requestPermissionsAsync(); } catch { /* not needed on most platforms */ }
         DeviceMotion.setUpdateInterval(SAMPLE_MS);
+        st.subscribed = true;
         subs.push(DeviceMotion.addListener((m) => {
           const a = m.accelerationIncludingGravity;
           // expo reports gravity pointing DOWN on both platforms (Android's value is accelerometer − 2·gravity), so up = −a
@@ -165,6 +169,7 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
         try {
           if (await Accelerometer.isAvailableAsync()) {
             Accelerometer.setUpdateInterval(SAMPLE_MS);
+            st.subscribed = true;
             subs.push(Accelerometer.addListener((a) => { st.up = lp(st.up, { x: a.x * s, y: a.y * s, z: a.z * s }, 0.2); emitFromVectors(); }));
           }
         } catch { /* none */ }
@@ -178,6 +183,8 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
         }
       } catch { /* none */ }
       if (dead) { subs.forEach((x) => x.remove()); return; }
+      // genuinely no motion sensor (web, some emulators): drag-to-look straight away, no waiting
+      if (!st.subscribed) setMode('touch');
       // declination + calibration accuracy only
       try {
         const perm = await Location.getForegroundPermissionsAsync();
@@ -191,8 +198,25 @@ export function useOrientation(active: boolean, compassOffset: number, smoothing
       } catch { /* declination stays 0 */ }
     })();
 
-    const fallback = setTimeout(() => { if (!dead && !st.got) setMode('touch'); }, 2500);
-    return () => { dead = true; clearTimeout(fallback); subs.forEach((x) => x.remove()); headingSub?.remove(); setMode('starting'); };
+    // Sensors are attached but silent. After the app comes back from the background (or on a cold start) Android can take a
+    // few seconds to deliver the first sample; that used to trip a 2.5 s timer and flash "no gyroscope on this device".
+    // Now: only give up after 8 s of silence while the app is actually in the foreground, re-armed on every resume, and
+    // switch back to the sensors by themselves the moment samples arrive again.
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (fallback) clearTimeout(fallback);
+      const since = Date.now();
+      fallback = setTimeout(() => {
+        if (dead || AppState.currentState !== 'active') return;
+        if (st.lastSample < since) { st.got = false; setMode('touch'); }
+      }, 8000);
+    };
+    arm();
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') { F.h.reset(); F.p.reset(); F.r.reset(); arm(); }
+      else if (fallback) clearTimeout(fallback);
+    });
+    return () => { dead = true; if (fallback) clearTimeout(fallback); appSub.remove(); subs.forEach((x) => x.remove()); headingSub?.remove(); setMode('starting'); };
   }, [active]);
 
   // apply a new compass correction straight away (also to the pose animation loops read)

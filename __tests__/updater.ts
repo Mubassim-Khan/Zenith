@@ -10,6 +10,7 @@ const stubs: Record<string, unknown> = {
     setItem: async (k: string, v: string) => { store.set(k, v); },
   } }),
   'expo-constants': esm({ default: { expoConfig: { version: '1.0.10', extra: { buildNumber: 10, updateRepo: 'o/r' } } } }),
+  'expo-application': esm({ nativeBuildVersion: '10', nativeApplicationVersion: '1.0.10' }),
   'expo-file-system': esm({ File: class {}, Directory: class {}, Paths: { cache: '/tmp' } }),
   'expo-intent-launcher': esm({}),
   'react-native': esm({ Platform: { OS: 'android' } }),

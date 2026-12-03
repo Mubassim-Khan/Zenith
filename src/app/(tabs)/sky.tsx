@@ -220,7 +220,8 @@ export default function Sky() {
         <View style={{ marginTop: 12 }}>
           <ViewFilter red={mode === 'red'} counts={counts} />
         </View>
-        {gyro && o.mode === 'touch' ? <Text style={[styles.sub, { color: c.warn, paddingHorizontal: space.lg, marginTop: 6 }]}>No compass on this device. Drag to look around instead.</Text> : null}
+        {gyro && o.mode === 'touch' ? <Text style={[styles.sub, { color: c.warn, paddingHorizontal: space.lg, marginTop: 6 }]}>No motion sensor is answering. Drag to look around; it switches back as soon as the sensors wake.</Text> : null}
+        {gyro && o.mode === 'starting' ? <Text style={[styles.sub, { color: 'rgba(237,233,225,0.6)', paddingHorizontal: space.lg, marginTop: 6 }]}>Waking the motion sensors…</Text> : null}
         {showLayers ? (
           <Glass scheme="dark" strong radius={radius.md} style={{ marginTop: 10, marginHorizontal: space.lg }}>
             <ScrollView style={{ maxHeight: height * 0.5 }} contentContainerStyle={{ padding: 12, gap: 14 }} showsVerticalScrollIndicator={false}>

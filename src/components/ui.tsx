@@ -5,10 +5,11 @@ import React from 'react';
 import {
   ActivityIndicator, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextProps, TextStyle, View, ViewStyle,
 } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Glass, Squish } from './glass';
-import { alpha, F, radius, space, useTheme } from '@/theme';
+import { alpha, F, radius, space, useTheme, type Palette } from '@/theme';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 export const tap = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
@@ -87,23 +88,34 @@ export function Section({ label, action, onAction, children, flush }: { label?: 
   );
 }
 
-export function Item({ title, sub, leading, trailing, onPress, titleColor, chevron = !!onPress }: {
+/** A list row. `loading` swaps the chevron for a spinner and ignores taps until the work is done; `icon` draws a tinted tile. */
+export function Item({ title, sub, leading, trailing, onPress, titleColor, chevron = !!onPress, loading, icon, iconColor }: {
   title: string; sub?: string; leading?: React.ReactNode; trailing?: React.ReactNode; onPress?: () => void; titleColor?: string; chevron?: boolean;
+  loading?: boolean; icon?: IconName; iconColor?: string;
 }) {
   const { c } = useTheme();
+  const tint = iconColor ?? c.accent;
   const body = (
     <Row style={{ paddingHorizontal: space.lg, paddingVertical: 13 }} gap={space.md}>
-      {leading}
+      {icon ? (
+        <View style={{ width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(tint, 0.12), borderWidth: StyleSheet.hairlineWidth, borderColor: alpha(tint, 0.35) }}>
+          <Ionicons name={icon} size={17} color={tint} />
+        </View>
+      ) : leading}
       <View style={{ flex: 1, gap: 1 }}>
         <T v="heading" numberOfLines={1} color={titleColor} style={{ fontSize: 15 }}>{title}</T>
         {sub ? <T v="small" numberOfLines={3}>{sub}</T> : null}
       </View>
       {trailing}
-      {chevron ? <Ionicons name="chevron-forward" size={15} color={c.text3} /> : null}
+      {loading ? <ActivityIndicator size="small" color={c.text2} /> : chevron ? <Ionicons name="chevron-forward" size={15} color={c.text3} /> : null}
     </Row>
   );
   if (!onPress) return body;
-  return <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : 'transparent' })}>{body}</Pressable>;
+  return (
+    <Pressable disabled={loading} onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : 'transparent' })}>
+      {body}
+    </Pressable>
+  );
 }
 
 export function Card({ children, style, onPress, tone }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; tone?: string }) {
@@ -211,29 +223,62 @@ export function Tabs<V extends string>({ value, options, onChange }: { value: V;
   );
 }
 
+/**
+ * Segmented control. The selected "pill" slides between options (a spring on the UI thread) instead of jumping, and the
+ * labels cross-fade their weight/colour as it passes. The pill moves the moment you tap, before the app re-renders.
+ */
 export function Segmented<V extends string>({ value, options, onChange }: { value: V; options: { value: V; label: string; icon?: IconName }[]; onChange: (v: V) => void }) {
   const { c } = useTheme();
+  const n = options.length;
+  const idx = Math.max(0, options.findIndex((o) => o.value === value));
+  const [w, setW] = React.useState(0);
+  const pos = useSharedValue(idx); // pill position in option units
+  const placed = React.useRef(false);
+  React.useEffect(() => {
+    if (!w) return;
+    if (!placed.current) { pos.set(idx); placed.current = true; return; }
+    pos.set(withSpring(idx, SEG_SPRING));
+  }, [idx, w, pos]);
+  const slot = w ? (w - SEG_PAD * 2 - SEG_GAP * (n - 1)) / n : 0;
+  const pill = useAnimatedStyle(() => ({ width: slot, transform: [{ translateX: SEG_PAD + pos.value * (slot + SEG_GAP) }] }));
   return (
-    <View style={{ flexDirection: 'row', padding: 3, gap: 3, borderRadius: radius.sm, backgroundColor: c.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line }}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable key={o.value} onPress={() => { tap(); onChange(o.value); }}
-            style={{ flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: radius.xs + 2, backgroundColor: on ? c.surface : 'transparent', borderWidth: on ? StyleSheet.hairlineWidth : 0, borderColor: c.lineStrong }}>
-            {o.icon ? <Ionicons name={o.icon} size={14} color={on ? c.text : c.text3} /> : null}
-            <Text style={{ fontFamily: on ? F.sansSemi : F.sansMedium, fontSize: 13, color: on ? c.text : c.text3 }}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{ flexDirection: 'row', padding: SEG_PAD, gap: SEG_GAP, borderRadius: radius.sm, backgroundColor: c.surface2, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line }}>
+      {w ? (
+        <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: SEG_PAD, bottom: SEG_PAD, left: 0, borderRadius: radius.xs + 2, backgroundColor: c.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong }, pill]} />
+      ) : null}
+      {options.map((o, i) => (
+        <SegLabel key={o.value} pos={pos} i={i} label={o.label} icon={o.icon} c={c}
+          onPress={() => { if (i !== idx) { tap(); pos.set(withSpring(i, SEG_SPRING)); onChange(o.value); } }} />
+      ))}
     </View>
   );
 }
+const SEG_PAD = 3, SEG_GAP = 3;
+const SEG_SPRING = { damping: 22, stiffness: 260, mass: 0.7 };
 
-/**
- * Toggle in the app's own idiom (hairline pill, clay accent) instead of the platform's stock switch. The knob glides and
- * grows when on; the track fills with the accent; a small mark inside the knob says on/off without relying on colour alone.
- * Optimistic: it flips the moment it is pressed, so a slow consumer never makes it feel stuck.
- */
+function SegLabel({ pos, i, label, icon, c, onPress }: { pos: SharedValue<number>; i: number; label: string; icon?: IconName; c: Palette; onPress: () => void }) {
+  // two stacked copies (idle / selected) whose opacity follows how close the pill is, so the text changes with the slide
+  const on = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - Math.abs(pos.value - i)) }));
+  const off = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.abs(pos.value - i)) }));
+  const row = (sel: boolean) => (
+    <>
+      {icon ? <Ionicons name={icon} size={14} color={sel ? c.text : c.text3} /> : null}
+      <Text numberOfLines={1} style={{ fontFamily: sel ? F.sansSemi : F.sansMedium, fontSize: 13, color: sel ? c.text : c.text3 }}>{label}</Text>
+    </>
+  );
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ flex: 1, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View style={[segStyles.layer, off]}>{row(false)}</Animated.View>
+      <Animated.View style={[segStyles.row, on]}>{row(true)}</Animated.View>
+    </Pressable>
+  );
+}
+const segStyles = StyleSheet.create({
+  row: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  layer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+});
+
 export function Toggle({ value, onChange, label, disabled }: { value: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
   const { c } = useTheme();
   const [on, setOn] = React.useState(value);
@@ -316,9 +361,82 @@ export function Empty({ icon, title, body, action }: { icon: IconName; title: st
   );
 }
 
-export function Loading({ label }: { label: string }) {
+// ------------------------------------------------------------------ skeletons
+/** One shared shimmer clock, so every skeleton on screen sweeps in step instead of flickering independently. */
+function useShimmer() {
+  const p = useSharedValue(0);
+  React.useEffect(() => {
+    p.value = withRepeat(withTiming(1, { duration: 1300, easing: Easing.inOut(Easing.quad) }), -1, false);
+  }, [p]);
+  return p;
+}
+
+/** A placeholder block with a soft light sweep. Shapes mimic the content that is loading, so the page does not jump. */
+export function Skeleton({ width = '100%', height = 14, r = 6, style }: { width?: number | `${number}%`; height?: number; r?: number; style?: StyleProp<ViewStyle> }) {
+  const { c, dark } = useTheme();
+  const p = useShimmer();
+  const [w, setW] = React.useState(0);
+  const sweep = useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(p.value, [0, 1], [-w, w]) }] }));
+  const shine = dark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.75)';
+  return (
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={[{ width, height, borderRadius: r, backgroundColor: c.surface2, overflow: 'hidden' }, style]}>
+      <Animated.View style={[StyleSheet.absoluteFill, sweep]}>
+        <LinearGradient colors={['transparent', shine, 'transparent']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Skeleton for a list row (tile + two lines), matching Item's layout. */
+export function SkeletonItem({ tile = true }: { tile?: boolean }) {
+  return (
+    <Row style={{ paddingHorizontal: space.lg, paddingVertical: 13 }} gap={space.md}>
+      {tile ? <Skeleton width={34} height={34} r={10} /> : null}
+      <View style={{ flex: 1, gap: 7 }}>
+        <Skeleton width="55%" height={13} />
+        <Skeleton width="80%" height={10} />
+      </View>
+    </Row>
+  );
+}
+
+/** Skeleton for a stat grid / card: a few label + value pairs. */
+export function SkeletonCard({ lines = 3, height }: { lines?: number; height?: number }) {
   const { c } = useTheme();
-  return <Row gap={space.md} style={{ padding: space.lg }}><ActivityIndicator color={c.text2} /><T v="body">{label}</T></Row>;
+  return (
+    <View style={{ backgroundColor: c.surface, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line, padding: space.lg, gap: 10, minHeight: height }}>
+      <Skeleton width="35%" height={10} />
+      <Skeleton width="70%" height={22} r={8} />
+      {Array.from({ length: Math.max(0, lines - 2) }, (_, i) => <Skeleton key={i} width={`${85 - i * 15}%` as `${number}%`} height={11} />)}
+    </View>
+  );
+}
+
+/** Skeleton for a detail page: title, a body line, then a stat grid. */
+export function SkeletonPage() {
+  return (
+    <View style={{ gap: space.lg }}>
+      <Skeleton width={90} height={20} r={6} />
+      <Skeleton width="70%" height={40} r={10} />
+      <Skeleton width="90%" height={12} />
+      <Row gap={space.md} style={{ alignItems: 'stretch' }}><View style={{ flex: 1 }}><SkeletonCard /></View><View style={{ flex: 1 }}><SkeletonCard /></View></Row>
+      <Skeleton height={220} r={radius.md} />
+    </View>
+  );
+}
+
+/** A loading state: a small spinner and what is happening, over skeleton rows shaped like the list that is coming. */
+export function Loading({ label, rows = 3, tile = true }: { label: string; rows?: number; tile?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View>
+      <Row gap={space.sm} style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: rows ? 2 : space.md }}>
+        <ActivityIndicator size="small" color={c.text3} />
+        <T v="small">{label}</T>
+      </Row>
+      {Array.from({ length: rows }, (_, i) => <SkeletonItem key={i} tile={tile} />)}
+    </View>
+  );
 }
 
 export function BackBar({ title, right }: { title?: string; right?: React.ReactNode }) {
