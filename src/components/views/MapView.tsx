@@ -1,19 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openAR, openObject } from '@/components/kit';
 import { Glass, GlassIcon, Squish } from '@/components/glass';
 import { LiveMap } from '@/components/LiveMap';
 import type { MapStyle } from '@/components/LiveMap.types';
+import { FoldButton, ModeSwitch } from '@/components/views/ModeSwitch';
 import { Button, Row, Segmented, StatGrid, T, Tag, tap } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
+import { useWorldPlanes } from '@/hooks/useWorldPlanes';
 import { useFlight } from '@/hooks/useFlight';
 import { useTrack } from '@/hooks/useTrack';
 import { useTrail } from '@/hooks/useTrail';
-import { flightProgress } from '@/lib/adsb';
+import { flightProgress, planeAt } from '@/lib/adsb';
 import { flightLevel, fmtClock, fmtDist, fmtSpeedKmh } from '@/lib/format';
-import { cardinal } from '@/lib/geo';
+import { cardinal, destination, distanceKm } from '@/lib/geo';
 import { makeCtx, satLook } from '@/lib/orbit';
 import { classify, SAT_TYPES, typeMeta, type SatType } from '@/lib/satinfo';
 import type { IconName } from '@/components/ui';
@@ -24,6 +27,8 @@ type Filter = 'air' | 'sat' | 'all';
 type Obj = ReturnType<typeof useTracker>['objects'][number];
 
 const WORLD_MS = 2000;
+/** the world's aircraft move ~2.5 km in 10 s: invisible at world zoom, and each update ships ~300 kB to the map */
+const WORLD_AIR_MS = 10_000;
 
 /** Every loaded satellite, wherever it is on Earth, recomputed every couple of seconds (only while worldwide mode is on). */
 function useWorldSats(on: boolean, keep: (norad: number) => boolean) {
@@ -43,7 +48,8 @@ function useWorldSats(on: boolean, keep: (norad: number) => boolean) {
   }, [on, bucket, t.satDefs, t.observer, keep]);
 }
 
-export default function MapScreen() {
+/** Earth tab, "Live map": aircraft around you and satellites above you (or worldwide), live. */
+export function MapView() {
   const t = useTracker();
   const s = useSettings();
   const { c } = useTheme();
@@ -79,10 +85,46 @@ export default function MapScreen() {
   };
   const world = useWorldSats(worldOn, keep);
 
+  // ---- every aircraft in the world (Worldwide + aircraft shown), only while this view is actually on screen
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(useCallback(() => { setFocused(true); return () => setFocused(false); }, []));
+  const airWorld = scope === 'world' && filter !== 'sat' && s.planesOn;
+  const wp = useWorldPlanes(airWorld && focused && s.exploreMode === 'map');
+  const airBucket = airWorld ? Math.floor(t.now / WORLD_AIR_MS) : 0;
+  const nearIds = useMemo(() => new Set(t.objects.filter((x) => x.kind === 'air').map((x) => x.id)), [t.objects]);
+  const worldAir = useMemo(() => {
+    if (!airWorld || !wp.feed) return [] as Obj[];
+    const now = airBucket * WORLD_AIR_MS, feed = wp.feed, out: Obj[] = [];
+    for (const p of feed.planes) {
+      const id = `air-${p.hex}`;
+      if (nearIds.has(id) || p.lat == null || p.lon == null) continue;
+      // dead reckoning only (cheap enough for 10,000 aircraft); the full sky position is worked out for the selected one
+      const age = Math.max(0, (now - feed.fetchedAt) / 1000 + (p.seen_pos ?? 0));
+      const pos = p.track != null && p.gs ? destination(p.lat, p.lon, p.track, (p.gs * 1.852 * Math.min(age, 600)) / 3600) : { lat: p.lat, lon: p.lon };
+      const altFt = typeof (p.alt_geom ?? p.alt_baro) === 'number' ? (p.alt_geom ?? p.alt_baro) as number : 0;
+      out.push({ kind: 'air', id, name: (p.flight ?? '').trim() || p.hex.toUpperCase(), sub: [p.country, `ICAO ${p.hex.toUpperCase()}`].filter(Boolean).join(' · '),
+        az: 0, el: -90, rangeKm: 0, altKm: altFt * 0.0003048, speedKmh: (p.gs ?? 0) * 1.852, lat: pos.lat, lon: pos.lon, track: p.track ?? null, vrFpm: p.baro_rate });
+    }
+    return out;
+  }, [airWorld, wp.feed, airBucket, nearIds]);
+  // a far-away aircraft you tapped: its exact position and where it is in your sky, every second
+  const farSel = useMemo(() => {
+    if (!sel || !wp.feed || !t.observer || nearIds.has(sel) || !sel.startsWith('air-')) return undefined;
+    const raw = wp.feed.planes.find((p) => `air-${p.hex}` === sel);
+    const l = raw ? planeAt(raw, wp.feed.fetchedAt, t.now, t.observer) : null;
+    if (!raw || !l) return undefined;
+    return { kind: 'air', id: sel, name: l.call, sub: [raw.country, `ICAO ${raw.hex.toUpperCase()}`].filter(Boolean).join(' · '), az: l.az, el: l.el,
+      rangeKm: distanceKm(t.observer.lat, t.observer.lon, l.lat, l.lon), altKm: l.altFt * 0.0003048, speedKmh: l.gsKt * 1.852, lat: l.lat, lon: l.lon, track: l.track, vrFpm: l.vrFpm } as Obj;
+  }, [sel, wp.feed, t.now, t.observer, nearIds]);
+
   // aircraft are always local; satellites are either those above your horizon or (worldwide) a separate, lighter layer
-  const objects = useMemo(() => t.objects.filter((x) => (x.kind === 'air' ? filter !== 'sat' : showSats && !worldOn && x.el > 0 && keep(Number(x.id.slice(4))))), [t.objects, filter, showSats, worldOn, keep]);
+  const objects = useMemo(() => {
+    const near = t.objects.filter((x) => (x.kind === 'air' ? filter !== 'sat' : showSats && !worldOn && x.el > 0 && keep(Number(x.id.slice(4)))));
+    return farSel ? [...near, farSel] : near;
+  }, [t.objects, filter, showSats, worldOn, keep, farSel]);
   // a selection that is no longer on the map (filter or scope changed, aircraft out of range) simply shows no card
-  const o = t.objects.find((x) => x.id === sel) ?? (worldOn ? world.find((x) => x.id === sel) : undefined);
+  const o = t.objects.find((x) => x.id === sel) ?? farSel ?? (worldOn ? world.find((x) => x.id === sel) : undefined);
+  const far = !!o && o === farSel;
   const ahead = useTrail(o, 900).ground;
   const flight = useFlight(o?.kind === 'air' ? o.id.slice(4) : undefined, o?.name);
   const prog = o?.kind === 'air' ? flightProgress(flight ?? null, o.lat, o.lon, o.speedKmh / 1.852, t.now) : null;
@@ -101,52 +143,56 @@ export default function MapScreen() {
     return pts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o?.id, o?.lat, o?.lon, track, t.planeFetchedAt]);
-  const count = { air: t.objects.filter((x) => x.kind === 'air').length, sat: worldOn ? world.length : objects.filter((x) => x.kind === 'sat').length };
+  const count = { air: t.objects.filter((x) => x.kind === 'air').length + worldAir.length, sat: worldOn ? world.length : objects.filter((x) => x.kind === 'sat').length };
   const selType = o?.kind === 'sat' ? typeMeta(typeOf.get(Number(o.id.slice(4))) ?? 'other') : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0B0B0A' }}>
-      <LiveMap observer={t.observer} objects={objects} world={world} scope={worldOn ? 'world' : 'nearby'} selectedId={o ? sel : null} onSelect={setSel} history={history} flown={!!track?.length} ahead={route ? undefined : ahead} route={route} style={style} c={c} />
+      <LiveMap observer={t.observer} objects={objects} world={world} worldAir={worldAir} scope={scope === 'world' && (worldOn || airWorld) ? 'world' : 'nearby'} selectedId={o ? sel : null} onSelect={setSel} history={history} flown={!!track?.length} ahead={route ? undefined : ahead} route={route} style={style} c={c} />
 
       <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <Glass scheme="dark" strong radius={radius.lg} style={styles.bar}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-              <Text style={{ fontFamily: F.serif, fontSize: 26, color: '#EDE9E1' }}>Live map</Text>
-              <Text numberOfLines={1} style={{ fontFamily: F.mono, fontSize: 11, color: 'rgba(237,233,225,0.6)' }}>
-                {t.planeStatus === 'ok' ? (t.planeCount === 0 ? 'no aircraft nearby' : `${count.air} aircraft`) : t.planeStatus === 'error' ? `aircraft feed offline${t.planeError ? ` (${t.planeError})` : ''}` : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…'} · {count.sat} satellites {worldOn ? 'worldwide' : 'up'}
-              </Text>
-            </View>
-            <Row gap={6}>
-              {(['minimal', 'satellite', 'light'] as MapStyle[]).map((m) => (
-                <GlassIcon key={m} size={34} label={`${m} map`} active={style === m} accent={c.accent} onPress={() => { tap(); setStyle(m); }}>
-                  <Ionicons name={m === 'minimal' ? 'moon-outline' : m === 'satellite' ? 'earth' : 'sunny-outline'} size={15} color={style === m ? c.accent : '#EDE9E1'} />
-                </GlassIcon>
-              ))}
-            </Row>
+          <Row gap={8}>
+            <ModeSwitch />
+            <FoldButton />
           </Row>
-          <View style={{ marginTop: 10 }}>
-            <Segmented value={filter} onChange={(v) => { setFilter(v); setSel(null); }} options={[{ value: 'air', label: 'Aircraft' }, { value: 'sat', label: 'Satellites' }, { value: 'all', label: 'Both' }]} />
-          </View>
-          {showSats ? (
+          <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, marginRight: 8, fontFamily: F.mono, fontSize: 11, color: 'rgba(237,233,225,0.6)' }}>
+              {airWorld && wp.status === 'limited' ? `world aircraft paused till ${fmtClock(wp.until ?? 0, s.hour12)}` : airWorld && wp.status === 'loading' ? 'loading the world’s aircraft…' : airWorld && wp.feed ? `${count.air.toLocaleString()} aircraft worldwide` : t.planeStatus === 'ok' ? (t.planeCount === 0 ? 'no aircraft nearby' : `${count.air} aircraft`) : t.planeStatus === 'error' ? `aircraft feed offline${t.planeError ? ` (${t.planeError})` : ''}` : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…'} · {count.sat} satellites {worldOn ? 'worldwide' : 'up'}
+            </Text>
+            {s.topPanel ? (
+              <Row gap={6}>
+                {(['minimal', 'satellite', 'light'] as MapStyle[]).map((m) => (
+                  <GlassIcon key={m} size={30} label={`${m} map`} active={style === m} accent={c.accent} onPress={() => { tap(); setStyle(m); }}>
+                    <Ionicons name={m === 'minimal' ? 'moon-outline' : m === 'satellite' ? 'earth' : 'sunny-outline'} size={14} color={style === m ? c.accent : '#EDE9E1'} />
+                  </GlassIcon>
+                ))}
+              </Row>
+            ) : null}
+          </Row>
+          {s.topPanel ? (
+            <View style={{ marginTop: 10 }}>
+              <Segmented value={filter} onChange={(v) => { setFilter(v); setSel(null); }} options={[{ value: 'air', label: 'Aircraft' }, { value: 'sat', label: 'Satellites' }, { value: 'all', label: 'Both' }]} />
+            </View>
+          ) : null}
+          {s.topPanel ? (
             <Row gap={6} style={{ marginTop: 8 }}>
-              <Text style={{ fontFamily: F.mono, fontSize: 10.5, letterSpacing: 0.6, color: 'rgba(237,233,225,0.55)', marginRight: 2 }}>SATELLITES</Text>
               {(['world', 'nearby'] as const).map((v) => (
                 <Squish key={v} onPress={() => { tap(); setSel(null); setSettings({ mapScope: v }); }} scaleTo={0.92} accessibilityRole="button" accessibilityState={{ selected: scope === v }}
                   style={[styles.scope, scope === v ? styles.scopeOn : null]}>
                   <Ionicons name={v === 'world' ? 'globe-outline' : 'navigate-outline'} size={12} color={scope === v ? '#EDE9E1' : 'rgba(237,233,225,0.55)'} />
-                  <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: scope === v ? '#EDE9E1' : 'rgba(237,233,225,0.55)' }}>{v === 'world' ? 'Worldwide' : 'Above me'}</Text>
+                  <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: scope === v ? '#EDE9E1' : 'rgba(237,233,225,0.55)' }}>{v === 'world' ? 'Worldwide' : 'Near me'}</Text>
                 </Squish>
               ))}
               <View style={{ flex: 1 }} />
-              <Squish onPress={() => { tap(); setTypesOpen(!typesOpen); }} scaleTo={0.92} accessibilityRole="button" accessibilityLabel="Filter satellite types"
+              {showSats ? <Squish onPress={() => { tap(); setTypesOpen(!typesOpen); }} scaleTo={0.92} accessibilityRole="button" accessibilityLabel="Filter satellite types"
                 style={[styles.scope, typesOpen || s.mapSatTypes.length ? styles.scopeOn : null]}>
                 <Ionicons name="funnel-outline" size={12} color={s.mapSatTypes.length ? c.accent : '#EDE9E1'} />
                 <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: '#EDE9E1' }}>{s.mapSatTypes.length ? `${s.mapSatTypes.length} types` : 'Types'}</Text>
-              </Squish>
+              </Squish> : null}
             </Row>
           ) : null}
-          {showSats && typesOpen ? (
+          {showSats && typesOpen && s.topPanel ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8, marginHorizontal: -space.md }} contentContainerStyle={{ gap: 6, paddingHorizontal: space.md }}>
               <Squish onPress={() => { tap(); setSel(null); setSettings({ mapSatTypes: [] }); }} scaleTo={0.92} style={[styles.scope, !s.mapSatTypes.length ? styles.scopeOn : null]}>
                 <Text style={{ fontFamily: F.sansMedium, fontSize: 12, color: '#EDE9E1' }}>All</Text>
@@ -196,10 +242,14 @@ export default function MapScreen() {
               { label: 'Look', value: cardinal(o.az) },
             ]} />
           </View>
-          <Row gap={space.sm} style={{ marginTop: space.md }}>
-            <Button title="Find in sky" icon="camera" small onPress={() => openAR(o.id)} style={{ flex: 1 }} />
-            <Button title="Details" small kind="glass" onPress={() => openObject(o.id)} style={{ flex: 1 }} />
-          </Row>
+          {far ? (
+            <T v="small" color="rgba(237,233,225,0.6)" style={{ marginTop: space.md }}>{o.el > 0 ? 'Above your horizon, but too far away to see.' : 'Below your horizon, too far away to see from here.'} Worldwide positions come from OpenSky and can be up to a minute old.</T>
+          ) : (
+            <Row gap={space.sm} style={{ marginTop: space.md }}>
+              <Button title="Find in sky" icon="camera" small onPress={() => openAR(o.id)} style={{ flex: 1 }} />
+              <Button title="Details" small kind="glass" onPress={() => openObject(o.id)} style={{ flex: 1 }} />
+            </Row>
+          )}
         </Glass>
       ) : null}
     </View>

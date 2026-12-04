@@ -102,7 +102,7 @@ export function UpdateGate({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     if (!enabled) return;
     const run = () => { if (!shown.current) autoCheck().then((i) => { if (i && !shown.current) { shown.current = true; setInfo(i); } }).catch(() => {}); };
-    const t = setTimeout(run, 2500); // let the first screen settle before interrupting
+    const t = setTimeout(run, 1200); // let the first screen settle before interrupting
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') run(); });
     return () => { clearTimeout(t); sub.remove(); };
   }, [enabled]);

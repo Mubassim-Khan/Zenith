@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { markReady } from '@/lib/boot';
 import { mapHtml } from './map/mapHtml';
-import { toMapState, type LiveMapProps } from './LiveMap.types';
+import { toMapState, worldAirJson, type LiveMapProps } from './LiveMap.types';
 
 export function LiveMap(props: LiveMapProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
@@ -14,6 +14,7 @@ export function LiveMap(props: LiveMapProps) {
   const json = JSON.stringify(toMapState(props));
   const onSelect = useRef(props.onSelect);
   onSelect.current = props.onSelect;
+  const latestAir = useRef('');
   const latest = useRef(json);
   latest.current = json;
 
@@ -22,7 +23,7 @@ export function LiveMap(props: LiveMapProps) {
       if (e.source !== frame.current?.contentWindow) return;
       try {
         const m = JSON.parse(e.data);
-        if (m.type === 'ready') { ready.current = true; frame.current?.contentWindow?.postMessage(latest.current, '*'); }
+        if (m.type === 'ready') { ready.current = true; frame.current?.contentWindow?.postMessage(latest.current, '*'); frame.current?.contentWindow?.postMessage(latestAir.current, '*'); }
         else if (m.type === 'idle') markReady('map');
         else if (m.type === 'select') onSelect.current(m.id);
         else if (m.type === 'clear') onSelect.current(null);
@@ -32,6 +33,9 @@ export function LiveMap(props: LiveMapProps) {
     return () => window.removeEventListener('message', onMsg);
   }, []);
   useEffect(() => { if (ready.current) frame.current?.contentWindow?.postMessage(json, '*'); }, [json]);
+  // the world's aircraft: large, so posted on their own and only when the list (or the selection) changes
+  const air = useMemo(() => `{"worldAir":${worldAirJson(props.worldAir, props.selectedId)}}`, [props.worldAir, props.selectedId]);
+  useEffect(() => { latestAir.current = air; if (ready.current) frame.current?.contentWindow?.postMessage(air, '*'); }, [air]);
 
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: '#0B0B0A' }]}>

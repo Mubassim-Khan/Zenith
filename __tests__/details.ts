@@ -91,7 +91,19 @@ const eq = (n: string, got: unknown, want: unknown) => {
   eq('GDACS: one storm, latest episode', st.map((x) => [x.name, x.level, x.lon]), [['SIX-26', 'Orange', 176]]);
   const tl = E.tilesFor('live', { [E.DAILY_TRUE.layer]: '2026-12-02', GOES_X: undefined, 'GOES-East_ABI_GeoColor': '2026-12-03T16:50:00Z' }, true).map((x) => x.id);
   eq('live: daily under-layer, available disks, labels on top', tl, ['under', 'goes-east', 'labels']);
-  eq('place zoom from kind', E.parsePlaces({ features: [{ geometry: { coordinates: [74.3, 31.5] }, properties: { name: 'Lahore', type: 'city', state: 'Punjab', country: 'Pakistan' } }] })[0].zoom, 11);
+  const td = E.tilesFor('today', { [E.DAILY_TRUE.layer]: '2026-12-03', [E.HLS.layer]: '2026-12-02' }, false);
+  eq('daily: 250 m, then the 30 m week, then photos', td.map((x) => x.id), ['viirs', 'week', 'close']);
+  const wk = td[1];
+  eq('week: 6 days of Sentinel-2 + Landsat, newest first', [wk.url.includes('HLS_S30') && wk.url.includes('2026-12-02'), wk.fill?.length, wk.fill?.[wk.fill.length - 1].includes('2026-11-27')], [true, 11, true]);
+  const AD = await import('../src/lib/adsb');
+  const os = AD.parseOpenSky({ time: 1000, states: [
+    ['abc123', 'PIA301  ', 'Pakistan', 990, 995, 74.4, 31.5, 10000, false, 230, 90, 5, null, 10200, '1234'],
+    ['def456', null, 'India', null, 995, 77, 28, 0, true, 0, 0, 0, null, null, null],
+  ] }, 1000_000);
+  eq('OpenSky: callsign, feet, knots, age, country; no-position rows dropped',
+    os.map((p) => [p.hex, p.flight, p.alt_geom, Math.round(p.gs ?? 0), p.seen_pos, p.country]), [['abc123', 'PIA301', 33465, 447, 10, 'Pakistan']]);
+  const om = E.parseOpenMeteo({ results: [{ name: 'Lahore', latitude: 31.558, longitude: 74.351, feature_code: 'PPLA', admin1: 'Punjab', admin2: 'Lahore', country: 'Pakistan' }, { name: 'Nowhere' }] });
+  eq('open-meteo fallback: place, no duplicate admin, bad rows dropped', om, [{ name: 'Lahore', detail: 'Punjab, Pakistan', lat: 31.558, lon: 74.351, zoom: 11 }]);
 
   if (fail) { console.log(`${fail} DETAIL CHECK(S) FAILED`); process.exit(1); }
   console.log('ALL DETAIL CHECKS PASSED');

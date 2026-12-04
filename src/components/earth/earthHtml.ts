@@ -45,24 +45,58 @@ const send = (m) => { const s = JSON.stringify(m);
 let loaded = false, pending = [];
 let tilesKey = '', flyKey = -1, meMarker = null, stormMarkers = [], stormsKey = '', first = true;
 
+// ---- gap filling: "fill://" tiles are composited from several sources, pixel by pixel. Polar satellites' daily pictures
+// are JPEG with solid black where no swath passed; there (and in transparent pixels) the next source's pixel is used.
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const loadImg = (url, signal) => fetch(url, { signal, mode: 'cors' }).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? createImageBitmap(b) : null)).catch(() => null);
+const canvas = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const toBlob = (c) => (c.convertToBlob ? c.convertToBlob({ type: 'image/png' }) : new Promise((ok) => c.toBlob(ok, 'image/png')));
+maplibregl.addProtocol('fill', async (params, abort) => {
+  const [list, z, x, y] = params.url.slice('fill://'.length).split('|');
+  const urls = list.split(',').map((u) => decodeURIComponent(u).replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  // fetched two at a time, and only while the picture still has holes: a place seen yesterday never loads last week's tiles
+  const empty = (d, i) => d[i + 3] < 16 || (d[i] < 7 && d[i + 1] < 7 && d[i + 2] < 7);
+  let cv = null, g = null, out = null, d = null, W = 0, H = 0;
+  for (let k = 0; k < urls.length; k += 2) {
+    const imgs = await Promise.all(urls.slice(k, k + 2).map((u) => loadImg(u, abort.signal)));
+    for (const im of imgs) {
+      if (!im) continue;
+      if (!cv) { W = im.width; H = im.height; cv = canvas(W, H); g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, W, H); out = g.getImageData(0, 0, W, H); d = out.data; continue; }
+      g.clearRect(0, 0, W, H); g.drawImage(im, 0, 0, W, H);
+      const s = g.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < d.length; i += 4) if (empty(d, i) && !empty(s, i)) { d[i] = s[i]; d[i + 1] = s[i + 1]; d[i + 2] = s[i + 2]; d[i + 3] = s[i + 3]; }
+    }
+    if (d) { let holes = false; for (let i = 0; i < d.length; i += 4) if (empty(d, i)) { holes = true; break; } if (!holes) break; }
+  }
+  if (!cv) throw new Error('no imagery');
+  // what is still empty becomes transparent, so the layer underneath shows through (not black)
+  for (let i = 0; i < d.length; i += 4) if (empty(d, i)) d[i + 3] = 0;
+  g.putImageData(out, 0, 0);
+  return { data: await (await toBlob(cv)).arrayBuffer() };
+});
+const tileUrl = (t) => (t.fill && t.fill.length ? 'fill://' + [t.url, ...t.fill].map(encodeURIComponent).join(',') + '|{z}|{x}|{y}' : t.url);
+
 function applyTiles(tiles) {
   const key = JSON.stringify(tiles);
   if (key === tilesKey) return;
   tilesKey = key;
   // keep sources whose URL did not change (no re-download), swap the rest
   const style = map.getStyle();
-  const want = new Set(tiles.map((t) => 'src-' + t.id + '-' + hash(t.url)));
+  const sidOf = (t) => 'src-' + t.id + '-' + hash(tileUrl(t) + (t.sharp ? 's' : '') + (t.fadeIn ? t.fadeIn.join() : ''));
+  const want = new Set(tiles.map(sidOf));
   for (const l of (style.layers || [])) if (l.id !== 'bg' && !want.has(l.source)) map.removeLayer(l.id);
   for (const s of Object.keys(style.sources || {})) if (!want.has(s)) map.removeSource(s);
-  let before = null;
-  for (let i = tiles.length - 1; i >= 0; i--) {
-    const t = tiles[i], sid = 'src-' + t.id + '-' + hash(t.url);
-    if (!map.getSource(sid)) map.addSource(sid, { type: 'raster', tiles: [t.url], tileSize: 256, maxzoom: t.maxzoom, attribution: t.attribution });
-    if (!map.getLayer(sid)) map.addLayer({ id: sid, type: 'raster', source: sid, paint: { 'raster-opacity': t.opacity ?? 1, 'raster-fade-duration': 200 } }, before || undefined);
-    before = sid;
+  for (const t of tiles) {
+    const sid = sidOf(t);
+    // "sharp": 128-px tiles on a 2x screen fetch one zoom level deeper, so each image pixel is one screen pixel, not two
+    const size = t.sharp && DPR >= 1.5 ? 128 : 256;
+    if (!map.getSource(sid)) map.addSource(sid, { type: 'raster', tiles: [tileUrl(t)], tileSize: size, maxzoom: t.maxzoom, attribution: t.attribution });
+    const op = t.fadeIn ? ['interpolate', ['linear'], ['zoom'], t.fadeIn[0], 0, t.fadeIn[1], t.opacity ?? 1] : (t.opacity ?? 1);
+    if (!map.getLayer(sid)) map.addLayer({ id: sid, type: 'raster', source: sid, minzoom: t.fadeIn ? Math.max(0, t.fadeIn[0] - 0.01) : 0,
+      paint: { 'raster-opacity': op, 'raster-fade-duration': 200, 'raster-resampling': 'linear' } });
   }
   // order bottom → top as given
-  for (let i = 0; i < tiles.length; i++) { const sid = 'src-' + tiles[i].id + '-' + hash(tiles[i].url); if (map.getLayer(sid)) map.moveLayer(sid); }
+  for (const t of tiles) { const sid = sidOf(t); if (map.getLayer(sid)) map.moveLayer(sid); }
 }
 function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 

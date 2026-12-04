@@ -172,6 +172,11 @@ export function Button({ title, onPress, icon, kind = 'primary', loading, disabl
   );
 }
 
+/** The gear at the top right of Tonight and Almanac (Settings is not a tab, so the camera can sit in the middle of the bar). */
+export function SettingsButton() {
+  return <IconButton name="settings-outline" label="Settings" onPress={() => { tap(); router.push('/settings'); }} />;
+}
+
 export function IconButton({ name, onPress, active, size = 38, label }: { name: IconName; onPress: () => void; active?: boolean; size?: number; label?: string }) {
   const { c } = useTheme();
   return (

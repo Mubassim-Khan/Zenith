@@ -2,7 +2,7 @@ import React, { Activity, useMemo, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { BodyDot, Countdown, EventItem, Glyph, openBody, openPass } from '@/components/kit';
-import { Chip, Empty, Header, Item, Loading, Row, Screen, Section, T, Tabs } from '@/components/ui';
+import { Chip, Empty, Header, Item, Loading, Row, Screen, Section, T, Tabs, SettingsButton } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta, CONSTELLATIONS, fixedObjectVisibility, NAMED_STARS, PLANETS, type BodyId } from '@/lib/astro';
@@ -35,7 +35,7 @@ export default function Almanac() {
   const PANELS = useMemo<Record<Tab, React.ReactNode>>(() => ({ planets: <Planets />, stars: <Stars />, sats: <Sats />, events: <Events /> }), []);
   return (
     <Screen>
-      <Header eyebrow="What you can see, and when" title="Almanac" />
+      <Header eyebrow="What you can see, and when" title="Almanac" right={<SettingsButton />} />
       <Tabs value={tab} onChange={go} options={[{ value: 'planets', label: 'Planets' }, { value: 'stars', label: 'Stars' }, { value: 'sats', label: 'Satellites' }, { value: 'events', label: 'Events' }]} />
       {/* clipped so the sliding panel never widens the page */}
       <View style={{ overflow: 'hidden', marginHorizontal: -space.lg, paddingHorizontal: space.lg }}>

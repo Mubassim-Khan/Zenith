@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { markReady } from '@/lib/boot';
 import { mapHtml } from './map/mapHtml';
-import { toMapState, type LiveMapProps } from './LiveMap.types';
+import { toMapState, worldAirJson, type LiveMapProps } from './LiveMap.types';
 
 // react-native-webview's class typings resolve props to `never` under React 19.3 types; runtime is fine.
 const WV = WebView as unknown as React.ComponentType<any>;
@@ -27,10 +27,16 @@ export function LiveMap(props: LiveMapProps) {
 
   useEffect(() => { if (ready.current) push(); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the world's aircraft: large, so sent on their own and only when the list (or the selection) changes
+  const air = useMemo(() => worldAirJson(props.worldAir, props.selectedId), [props.worldAir, props.selectedId]);
+  const sentAir = useRef('');
+  const pushAir = () => { if (sentAir.current !== air) { sentAir.current = air; ref.current?.injectJavaScript(`window.update && window.update({"worldAir":${air}}); true;`); } };
+  useEffect(() => { if (ready.current) pushAir(); }, [air]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onMessage = (e: WebViewMessageEvent) => {
     try {
       const m = JSON.parse(e.nativeEvent.data);
-      if (m.type === 'ready') { ready.current = true; push(true); }
+      if (m.type === 'ready') { ready.current = true; push(true); sentAir.current = ''; pushAir(); }
       else if (m.type === 'idle') markReady('map');
       else if (m.type === 'select') props.onSelect(m.id);
       else if (m.type === 'clear') props.onSelect(null);

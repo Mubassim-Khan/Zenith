@@ -1,78 +1,193 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="Zenith logo" />
+
 # Zenith
 
-*Everything above you.* A planetarium, a flight and satellite tracker, and an almanac in one app (Expo / React Native). It tells you what is overhead, **when you can actually see it from where you are**, and guides you to it with the camera.
+**A view most people never see.**
+The planet from orbit, and everything passing over your head: satellites, the space station, aircraft, planets and stars.
+It tells you what is up there, **when you can actually see it from where you stand**, and points your camera at it.
 
-```bash
-npm install
-npx expo start        # scan the QR code with Expo Go (iOS / Android)
+[![Android APK](https://github.com/Mubassim-Khan/Zenith/actions/workflows/android-apk.yml/badge.svg)](https://github.com/Mubassim-Khan/Zenith/actions/workflows/android-apk.yml)
+[![Latest release](https://img.shields.io/github/v/release/Mubassim-Khan/Zenith?label=download&color=D97757)](https://github.com/Mubassim-Khan/Zenith/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-EDE9E1.svg)](LICENSE.md)
+![Expo SDK 58](https://img.shields.io/badge/Expo-SDK%2058-0E0D0B?logo=expo)
+![No API keys](https://img.shields.io/badge/API%20keys-none-6CC08A)
+
+<br />
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/tonight.jpg" width="220" alt="Tonight" /><br /><sub><b>Tonight</b> · the night in one sentence</sub></td>
+    <td align="center"><img src="docs/screenshots/sky.jpg" width="220" alt="Sky" /><br /><sub><b>Sky</b> · a live planetarium</sub></td>
+    <td align="center"><img src="docs/screenshots/earth-daily.jpg" width="220" alt="Earth, daily picture" /><br /><sub><b>Earth</b> · yesterday, from orbit</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/earth-detail.jpg" width="220" alt="Earth, close up" /><br /><sub>Zoom in: 50 cm photos, <b>with the date they were taken</b></sub></td>
+    <td align="center"><img src="docs/screenshots/earth-storms.jpg" width="220" alt="Storms in infrared" /><br /><sub>Storms in infrared, 20 minutes old</sub></td>
+    <td align="center"><img src="docs/screenshots/live-map.jpg" width="220" alt="Live map" /><br /><sub>Every satellite and aircraft, live</sub></td>
+  </tr>
+</table>
+
+<a href="https://github.com/Mubassim-Khan/Zenith/releases/latest"><b>⬇ Download the Android APK</b></a>
+&nbsp;·&nbsp; <a href="#run-it-yourself">Run it yourself</a>
+&nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contribute</a>
+
+</div>
+
+---
+
+## Why "Zenith"?
+
+The zenith is the point directly above your head. It is the one place in the sky nobody ever looks, and where a satellite or the space station passes highest and brightest. The app is about that change of perspective: Earth seen from above, and the things moving overhead that go unnoticed every day.
+
+## What it does
+
+<table>
+<tr><td width="50%" valign="top">
+
+### 🌙 Tonight
+A one-line summary of the night ("a thin crescent rises at 3:17 am: an excellent night for faint stars"), sunset, true darkness, Moon and a **dark-sky score**. A countdown to the next pass you can see, the best things to look at tonight, and what is overhead right now.
+
+### ✨ Sky
+A Stellarium-style planetarium drawn with Skia: ~5,000 Hipparcos stars in true colour, constellations, the Milky Way, Messier objects, the Sun, Moon and planets, plus live satellites and aircraft. Drag, pinch, tap anything, scrub time, or hold the phone up and it follows the gyroscope. The ground turns to grass by daylight.
+
+### 📷 Look (the centre button)
+Camera AR: the same sky laid over the camera image, with a compass tape, a reticle on your target and "turn right 42°, tilt up 18°" until you find it. If it has not risen yet, it shows where it will appear and when.
+
+</td><td width="50%" valign="top">
+
+### 🌍 Earth
+Two views behind one switch:
+- **Imagery**: the ground from orbit. *Daily* true colour from NOAA-20 and NOAA-21 (gaps between their passes are filled pixel by pixel) that sharpens as you zoom: yesterday at 250 m, this week at 30 m (Landsat + Sentinel-2), then street-level photos, *Live clouds* and *Storms (IR)* from GOES and Himawari every 10 minutes, *Night lights*, and *Detail* photos down to ~30 cm. Every picture says **when it was taken**, and you can step back through the days. Active tropical cyclones are marked; any place can be searched.
+- **Live map**: every satellite worldwide or just those above you, filtered by type (stations, navigation, weather, Starlink…), and live aircraft with trails, routes and ETAs.
+
+### 📖 Almanac
+Planets (next good view), stars and constellations (best month), 24 h of satellite passes, and events: Moon phases, conjunctions, oppositions, eclipses visible from you, solstices and meteor showers rated for moonlight.
+
+### 🔔 Alerts
+Watch any satellite and get a notification before each pass, or turn on automatic alerts for anything passing overhead or bright enough to see.
+
+</td></tr>
+</table>
+
+Detail pages explain each object in plain words: what a satellite is for, who launched it and when, its orbit; a star's family, type and distance in light years; an aircraft's operator, type and route.
+
+## How it works
+
+Everything is computed **on the phone**. There is no backend and no API key; the app only downloads public data.
+
+```mermaid
+flowchart LR
+  subgraph Public data
+    CT[CelesTrak<br/>orbits + SATCAT]
+    ADSB[adsb.fi / adsb.lol<br/>live aircraft]
+    GIBS[NASA GIBS<br/>VIIRS, GOES, Himawari]
+    ESRI[Esri World Imagery<br/>+ capture dates]
+    SIM[SIMBAD<br/>star facts]
+    GD[GDACS<br/>cyclones]
+  end
+  subgraph Phone
+    SGP4[SGP4 orbit<br/>propagation]
+    AE[astronomy-engine<br/>Sun, Moon, planets]
+    HIP[Hipparcos stars<br/>bundled]
+    VIS{Visible from<br/>here, now?}
+    UI[Tonight · Sky · Look<br/>Earth · Almanac]
+  end
+  CT --> SGP4 --> VIS
+  AE --> VIS
+  HIP --> VIS
+  ADSB --> VIS
+  VIS --> UI
+  GIBS --> UI
+  ESRI --> UI
+  SIM --> UI
+  GD --> UI
 ```
 
-### Build an APK to install on your phone
+**When is something "visible"?**
 
-The repo builds its own APK on GitHub Actions ([`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml)). No Expo account, no build queue.
-
-1. Push to `main` (or open **Actions → Android APK → Run workflow**).
-2. When it finishes, download the **zenith-apk** artifact from the run page, unzip it and install the `.apk`.
-
-By default it builds **64-bit ARM only**, which covers practically every current phone and keeps the APK around a quarter of a universal build. Run the workflow manually to add `armeabi-v7a` (old 32-bit phones) or `x86_64` (emulators). Release APKs are signed with the debug key, which is fine for sideloading but not for the Play Store. No API keys are needed anywhere in the app.
-
-### In-app updates
-
-Every GitHub Actions build is also published as a **GitHub Release** (`build-<n>`) with the APK attached. Installed copies of the app check the latest release on launch (at most every 6 hours) and when you return to the app. When a newer build exists they show **Update available** with *Download & install*, *Remind me later* (24 hours) and *Skip this version*. Downloading shows progress, then Android's installer opens and installs the new APK over the old one. **Settings → Data → Check for updates** forces a check and ignores skip/remind.
-
-Things to know:
-
-- **The repository must be public**, because the app reads releases anonymously (`extra.updateRepo` in `app.config.js`).
-- **Install the first updater-enabled build by hand once.** Builds from before this feature can't update themselves. After that, updates install in place and keep your data.
-- Android asks once to **allow installs from Zenith** ("Install unknown apps"). Allow it, come back and tap *Install* again.
-- Updates install over the old app only because every build is signed with the same key and has a higher `versionCode` (the workflow run number, set in `app.config.js`). Keep both true.
-- The updater is Android-only and stays quiet in Expo Go and development builds (build number 0).
-
-## Screens
-
-| Tab | What it does |
+| | Rule |
 | --- | --- |
-| **Tonight** | A one-line summary of the night, sunset / true darkness / Moon / dark-sky score, a countdown to the next visible pass, "Best tonight" (planets with their time windows, the Moon, bright satellite passes, meteor showers, conjunctions), what's overhead now, and the next calendar events. |
-| **Sky** | A Stellarium-style planetarium (Skia): about 5,000 Hipparcos stars in true colour, constellation lines and names, the Milky Way, Messier objects, the Sun, Moon (with phase) and planets, and live satellites and aircraft. Drag to look, pinch to zoom, tap anything to identify it, scrub time ±, or use phone-pointing mode. |
-| **Look** (centre button) | Camera AR. The same sky (stars, constellations, planets) projected onto the camera image, a compass tape, a reticle on your target, an arrow for its direction of travel, "turn right 42°, tilt up 18°" pointers, and "appears here" with a countdown for things that haven't risen yet. Works for satellites, aircraft, planets and stars. |
-| **Map** | Flightradar-style live map, **free and key-less**: MapLibre GL with OpenFreeMap vector tiles (Dark and Light styles) and EOX Sentinel‑2 cloudless satellite imagery. Aircraft rotate with their heading; the selected aircraft shows its flown trail coloured by altitude and its projected path. Satellites show their ground track. |
-| **Almanac** | **Planets**: next good view for each, or when it returns if it's too close to the Sun. **Stars**: tonight's visibility and the best month for each bright star and constellation. **Satellites**: 24 h of passes. **Events**: Moon phases, conjunctions, oppositions, elongations, eclipses (with visibility from your location), solstices and equinoxes, and meteor showers (rated for moonlight). |
+| **Satellites** | SGP4 from CelesTrak elements. Above your minimum elevation, in sunlight (Earth-shadow test), and the Sun more than 6° below your horizon. |
+| **Planets / Moon** | astronomy-engine (~1′). At least 8° up with the Sun below a per-planet limit (−3° for Venus up to −18° for Neptune). |
+| **Stars** | Hipparcos positions precessed to today. "Best month": crosses your meridian at local midnight. |
+| **Aircraft** | Live ADS-B, dead-reckoned between 10 s polls. "Clearly visible": above 8° and within ~45 km. |
 
-Detail pages: aircraft (operator, type, registration, squawk, vertical rate, best-effort route), satellites (orbit, lighting, next pass), planets, stars and constellations (each with a Stellarium-style **altitude-through-the-night chart**), passes and events (with reminders).
+**Why are parts of the live imagery missing?** The live layers come from geostationary satellites, each watching one disk of the planet: GOES-East (the Americas), GOES-West (the Pacific) and Himawari-9 (East Asia, Australia). Europe's Meteosat imagery is not published by NASA GIBS, so Europe, Africa and West / South Asia fall back to the latest daily picture (or, for infrared, to the polar satellites' passes). The daily pictures themselves are stitched from passes of polar-orbiting satellites, which is why their edges show different times of day.
+
+## Run it yourself
+
+```bash
+git clone https://github.com/Mubassim-Khan/Zenith.git
+cd Zenith
+npm install
+npx expo start          # scan the QR code with a development build, or press w for the web version
+```
+
+> The camera, gyroscope and notifications need a real phone. On the web, aircraft need a CORS relay (`EXPO_PUBLIC_ADSB_PROXY`) because the free ADS-B feeds do not send CORS headers.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Satellites vs Skyfield, AR projection, aircraft dead-reckoning, star transforms, orientation filter, updater rules, detail parsers |
+| `npx tsc --noEmit` | Type check |
+| `npx expo lint` | Lint |
+| `node scripts/build-data.mjs` | Rebuild bundled stars, constellations, Milky Way, Messier, coastlines |
+| `node scripts/build-brand.mjs` | Rebuild icons and splash |
+
+## Releases and updates
+
+Every push to `main` builds an APK on GitHub Actions ([`android-apk.yml`](.github/workflows/android-apk.yml)) and publishes it as a release (`v1.0.<run>`). No Expo account or build queue is needed. By default only 64-bit ARM is built (practically every phone from the last eight years); run the workflow manually for other ABIs.
+
+The installed app **checks for a new release every time it opens** and when you come back to it. *Download & install* shows progress and then hands the APK to Android's installer; *Remind me later* waits 24 hours; *Skip this version* waits for the next one. **Settings → Data → Check for updates** always checks.
+
+### Signing releases (stops the Play Protect scan prompts)
+
+Unsigned-by-you APKs are signed with Android's public debug key, which Google Play Protect treats as suspicious on every install and update. Give the build your own key once:
+
+```bash
+# 1. create an upload key (keep this file and both passwords safe: losing them means users must reinstall)
+keytool -genkeypair -v -keystore zenith-upload.jks -alias zenith -keyalg RSA -keysize 4096 -validity 10000
+
+# 2. encode it for GitHub
+base64 -w0 zenith-upload.jks > zenith-upload.jks.b64      # macOS: base64 -i zenith-upload.jks
+```
+
+Then add four repository secrets (**Settings → Secrets and variables → Actions**): `ANDROID_KEYSTORE_BASE64` (the contents of the `.b64` file), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`zenith`) and `ANDROID_KEY_PASSWORD`. The config plugin [`plugins/withReleaseSigning.js`](plugins/withReleaseSigning.js) picks them up; without them the build falls back to the debug key, so forks still build.
+
+Switching from the debug key to your own key changes the app's identity, so **the first signed build must be installed after uninstalling** the old one. Every later update installs in place. A sideloaded app can still get a one-time Play Protect check; only Play Store distribution removes that entirely.
+
+## Data and credits
+
+| Data | Source | Licence / terms |
+| --- | --- | --- |
+| Satellite orbits, catalogue | [CelesTrak](https://celestrak.org) | Free, attribution |
+| Aircraft | [adsb.fi](https://adsb.fi), [adsb.lol](https://adsb.lol), OpenSky tracks | Community feeds, non-commercial |
+| Daily, weekly, live and night imagery | [NASA GIBS](https://earthdata.nasa.gov/gibs) / ESDIS (NOAA-20/21 VIIRS, HLS Landsat + Sentinel-2, GOES, Himawari) | Public domain, attribution |
+| Detail photos and dates | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri terms, attribution |
+| Map tiles | [OpenFreeMap](https://openfreemap.org), [EOX Sentinel-2 cloudless](https://s2maps.eu) | Free / CC BY-NC-SA 4.0 |
+| Stars | Hipparcos; facts from [SIMBAD](https://simbad.cds.unistra.fr) | Free, attribution |
+| Planets, Moon, events | [astronomy-engine](https://github.com/cosinekitty/astronomy) | MIT |
+| Places | [Photon](https://photon.komoot.io) (OpenStreetMap), [Open-Meteo geocoding](https://open-meteo.com) (GeoNames) | ODbL / CC BY 4.0 |
+| Cyclones | [GDACS](https://www.gdacs.org) (UN, EU JRC) | Free, attribution |
 
 ## Design
 
-Warm graphite (night) and paper (day) neutrals with one clay accent. Type is Instrument Serif for display, Geist for UI and Geist Mono for data. Hairline lists instead of glowing cards. There is a **red night-vision mode** that keeps your eyes dark-adapted. The logo is a pass rising over the horizon: solid where it has been, a clay point where it is now, and dashes where it is going. The launch animation traces that pass up from the native splash's horizon line.
+Warm graphite (night) and paper (day) neutrals with one clay accent. Instrument Serif for display, Geist for UI, Geist Mono for data. Glass surfaces (Liquid Glass on iOS 26), hairline lists, and a **red night-vision mode** that keeps your eyes dark-adapted. The logo is a pass rising over the horizon: solid where it has been, a clay point where it is now, dashes where it is going.
 
-## How "visible" is decided
+## Python tools
 
-- **Satellites**: SGP4 from CelesTrak elements on the device. Visible = above your minimum elevation, in sunlight (Earth-shadow test), and the Sun more than 6° below your horizon.
-- **Planets / Moon**: astronomy-engine (~1′ accuracy). A window is when the body is at least 8° up with the Sun below a body-specific limit (−3° for Venus up to −18° for Neptune).
-- **Stars / constellations**: Hipparcos positions precessed to today. "Best month" is when the object crosses your meridian at local midnight.
-- **Aircraft**: live ADS-B (adsb.fi, with adsb.lol as backup), dead-reckoned between 10 s polls. "Clearly visible" = above 8° and within about 45 km.
-
-## Checks
-
-```bash
-npx tsx __tests__/verify.ts   # satellites vs skyfield, AR projection, aircraft dead-reckoning
-npx tsx __tests__/astro.ts    # star transform vs astronomy-engine, Sun in two libraries, timings
-npx tsc --noEmit
-```
-
-Data is rebuilt with `node scripts/build-data.mjs` (stars, constellations, Milky Way, Messier, coastlines and borders) and the icons with `node scripts/build-brand.mjs`.
-
-## Limits
-
-- **Not yet run on a physical phone.** Everything was checked in a browser at phone size (drag-to-look instead of sensors). Compass behaviour with the phone held upright, the motion sign convention, the native map and camera need a device check. If markers look rotated, use the compass buttons, or **Align with the Sun** during the day.
-- The free ADS-B feeds send no CORS headers, so aircraft only appear on iOS/Android (or on web through your own relay via `EXPO_PUBLIC_ADSB_PROXY`). Routes come from a community database and may be missing or wrong.
-- The Skia planetarium on web loads CanvasKit from `public/canvaskit.wasm` (~7 MB) on first use.
-- The map runs in a WebView (phones) or an iframe (web) and loads MapLibre from unpkg, so it needs a connection. OpenFreeMap is free without limits; EOX imagery is free for **non-commercial** use (CC BY-NC-SA 4.0). Both require the small credit shown behind the map's (i) button.
-
-## Python tools (`python/`)
-
-The original desktop tools live in [`python/`](python/README.md): a terminal tracker with automatic satellite hand-over, and a local web dashboard (map, sky plot, live aircraft, time warp).
+The original desktop tools live in [`python/`](python/README.md): a terminal tracker with automatic satellite hand-over and a local web dashboard.
 
 ```bash
 pip install -r python/requirements.txt
 python python/tracker_gui.py --lat 31.52 --lon 74.35
 ```
+
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Good first areas: more satellite descriptions, translations, iOS testing, and a European geostationary source for live imagery.
+
+## License
+
+[MIT](LICENSE.md) © 2026 Mubassim Ahmed Khan. Imagery and data keep their own licences (see above).

@@ -16,16 +16,20 @@ import { PALETTES, useTheme } from '@/theme';
 const safe = (f: () => boolean) => { try { return f(); } catch { return false; } };
 export const LIQUID_GLASS = Platform.OS === 'ios' && safe(isGlassEffectAPIAvailable) && safe(isLiquidGlassAvailable);
 const CAN_BLUR = Platform.OS === 'ios' || Platform.OS === 'web';
+/** the same colour with its alpha scaled (rgba() strings only) */
+const thin = (rgba: string, k: number) => rgba.replace(/rgba\(([^,]+),([^,]+),([^,]+),\s*([\d.]+)\)/, (_m, r, g, b, a) => `rgba(${r},${g},${b},${(Number(a) * k).toFixed(3)})`);
 
-export function Glass({ children, style, radius = 20, strong, interactive, scheme, tint, pointerEvents }: {
+export function Glass({ children, style, radius = 20, strong, interactive, scheme, tint, pointerEvents, vivid }: {
   children?: React.ReactNode; style?: StyleProp<ViewStyle>; radius?: number; strong?: boolean; interactive?: boolean;
+  /** clearer, deeper glass (the tab bar): more blur, less tint, a bright rim on top and a soft glow along the bottom */
+  vivid?: boolean;
   /** force the material (e.g. 'dark' over the night sky even in Day theme) */
   scheme?: 'dark' | 'light'; tint?: string; pointerEvents?: 'auto' | 'none' | 'box-none' | 'box-only';
 }) {
   const theme = useTheme();
   const c = scheme === 'dark' ? (theme.mode === 'red' ? PALETTES.red : PALETTES.night) : scheme === 'light' ? PALETTES.day : theme.c;
   const dark = scheme ? scheme === 'dark' : theme.dark;
-  const wash = CAN_BLUR || LIQUID_GLASS ? c.glass : dark ? 'rgba(24,22,19,0.84)' : 'rgba(250,248,244,0.9)';
+  const wash = CAN_BLUR || LIQUID_GLASS ? (vivid ? thin(c.glass, 0.6) : c.glass) : dark ? (vivid ? 'rgba(24,22,19,0.74)' : 'rgba(24,22,19,0.84)') : vivid ? 'rgba(250,248,244,0.8)' : 'rgba(250,248,244,0.9)';
   // every layer carries its own radius: Chrome ignores the parent's rounded clip for backdrop-filter once a transform runs
   const fill = [StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' as const }];
   return (
@@ -33,13 +37,22 @@ export function Glass({ children, style, radius = 20, strong, interactive, schem
       {LIQUID_GLASS ? (
         <GlassView style={fill} glassEffectStyle={strong ? 'regular' : 'clear'} colorScheme={dark ? 'dark' : 'light'} tintColor={tint} isInteractive={interactive} />
       ) : CAN_BLUR ? (
-        <BlurView style={fill} intensity={strong ? 70 : 45} tint={dark ? 'dark' : 'light'} />
+        <BlurView style={fill} intensity={vivid ? 100 : strong ? 70 : 45} tint={dark ? (vivid ? 'systemChromeMaterialDark' : 'dark') : vivid ? 'systemChromeMaterialLight' : 'light'} />
       ) : null}
       {!LIQUID_GLASS ? <View pointerEvents="none" style={[fill, { backgroundColor: tint ?? wash }]} /> : null}
       {!LIQUID_GLASS ? (
         <LinearGradient pointerEvents="none" colors={[c.glassSheen, 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={[fill, { bottom: '50%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }]} />
       ) : null}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth * 1.5, borderColor: c.glassEdge }]} />
+      {vivid && !LIQUID_GLASS ? (
+        <>
+          {/* light caught along the bottom edge, as in a thick pane */}
+          <LinearGradient pointerEvents="none" colors={['rgba(255,255,255,0)', dark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.5)']} start={{ x: 0, y: 0.55 }} end={{ x: 0, y: 1 }} style={fill} />
+          {/* bright rim on the top edge, fading out toward the sides */}
+          <LinearGradient pointerEvents="none" colors={['rgba(255,255,255,0)', dark ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+            style={{ position: 'absolute', top: 0, left: radius * 0.6, right: radius * 0.6, height: StyleSheet.hairlineWidth * 2 }} />
+        </>
+      ) : null}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth * (vivid ? 2 : 1.5), borderColor: c.glassEdge }]} />
       {children}
     </View>
   );

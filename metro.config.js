@@ -25,6 +25,17 @@ config.server = {
   enhanceMiddleware: (middleware, server) => {
     const base = prevEnhance ? prevEnhance(middleware, server) : middleware;
     return async (req, res, next) => {
+      // GET /__opensky -> every aircraft in the world (OpenSky blocks browsers with CORS; native builds call it directly)
+      if (req.url && req.url.startsWith('/__opensky')) {
+        try {
+          const r = await fetch('https://opensky-network.org/api/states/all', { signal: AbortSignal.timeout(25000) });
+          res.statusCode = r.status;
+          const wait = r.headers.get('X-Rate-Limit-Retry-After-Seconds');
+          if (wait) res.setHeader('X-Rate-Limit-Retry-After-Seconds', wait);
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(await r.text());
+        } catch { res.statusCode = 502; return res.end('opensky unavailable'); }
+      }
       if (!req.url || !req.url.startsWith('/__adsb')) return base(req, res, next);
       const q = new URL(req.url, 'http://localhost').searchParams;
       const [la, lo, nm] = ['lat', 'lon', 'nm'].map((k) => Number(q.get(k)));

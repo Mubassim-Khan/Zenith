@@ -15,6 +15,8 @@ export type MapState = {
   scope: 'world' | 'nearby';
   objects: { id: string; kind: 'sat' | 'air'; lat: number; lon: number; track: number | null; sel: boolean }[];
   world: { id: string; lat: number; lon: number; sel: boolean }[];
+  /** aircraft anywhere in the world (Worldwide mode), compact: [icao hex, lat, lon, track°] */
+  worldAir: [string, number, number, number][];
   history: { lat: number; lon: number; color: string }[];
   ahead: { lat: number; lon: number }[];
   route: { from: { lat: number; lon: number; code: string }; to: { lat: number; lon: number; code: string }; flown: boolean } | null;
@@ -86,7 +88,7 @@ function ensureLayers() {
   if (building || !state || !map.isStyleLoaded() || map.getSource('objects')) return;
   building = true;
   try { addLayers(); } finally { building = false; }
-  dirty = { me: true, objects: true, world: true, history: true, ahead: true, route: true };
+  dirty = { me: true, objects: true, world: true, worldAir: true, history: true, ahead: true, route: true };
   render();
   // the page is loaded, the style is in and our layers are built: the app waits for this (not for every tile, which keep
   // arriving in the background) before it leaves its launch screen
@@ -95,12 +97,14 @@ function ensureLayers() {
 function addLayers() {
   const C = state.colors;
   ['air', 'air-sel'].forEach((k) => { if (!map.hasImage(k)) map.addImage(k, planeIcon(k === 'air' ? C.plane : C.accent), { pixelRatio: 2 }); });
+  if (!map.hasImage('air-world')) map.addImage('air-world', planeIcon(C.plane), { pixelRatio: 2 });
   map.addSource('me', { type: 'geojson', data: empty() });
   map.addSource('history', { type: 'geojson', data: empty() });
   map.addSource('ahead', { type: 'geojson', data: empty() });
   map.addSource('route', { type: 'geojson', data: empty() });
   map.addSource('objects', { type: 'geojson', data: empty() });
   map.addSource('world', { type: 'geojson', data: empty() });
+  map.addSource('worldair', { type: 'geojson', data: empty() });
   map.addLayer({ id: 'me-area', type: 'fill', source: 'me', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': C.accent, 'fill-opacity': 0.06 } });
   map.addLayer({ id: 'me-edge', type: 'line', source: 'me', filter: ['==', '$type', 'Polygon'], paint: { 'line-color': C.accent, 'line-opacity': 0.45, 'line-width': 1 } });
   map.addLayer({ id: 'route-behind', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'behind'], paint: { 'line-color': 'rgba(237,233,225,0.35)', 'line-width': 1.4, 'line-dasharray': [1, 2.5] } });
@@ -110,6 +114,11 @@ function addLayers() {
   map.addLayer({ id: 'world-sats', type: 'circle', source: 'world',
     paint: { 'circle-color': C.sat, 'circle-opacity': 0.9, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['case', ['get', 'sel'], 7, 2.2], 4, ['case', ['get', 'sel'], 7, 3.5], 7, ['case', ['get', 'sel'], 7, 4.5]],
       'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 0.6], 'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.55)'] } });
+  // the world's aircraft: small and slightly faded, under the ones near you (which carry full details)
+  map.addLayer({ id: 'world-planes', type: 'symbol', source: 'worldair',
+    layout: { 'icon-image': 'air-world', 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, 0.3, 4, 0.45, 7, 0.62], 'icon-rotate': ['get', 'track'],
+      'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.75, 5, 0.95] } });
   map.addLayer({ id: 'sats', type: 'circle', source: 'objects', filter: ['==', ['get', 'kind'], 'sat'],
     paint: { 'circle-color': C.sat, 'circle-radius': ['case', ['get', 'sel'], 7, 4.5], 'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 1.2],
       'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.6)'] } });
@@ -121,7 +130,7 @@ function addLayers() {
 }
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 // The app sends only the parts that changed ({objects}, {history}, ...); each part maps to one GeoJSON source.
-let dirty = { me: true, objects: true, world: true, history: true, ahead: true, route: true };
+let dirty = { me: true, objects: true, world: true, worldAir: true, history: true, ahead: true, route: true };
 let aptMarkers = [], aptKey = '';
 function render() {
   if (!state || !map.getSource('objects')) return;
@@ -133,6 +142,8 @@ function render() {
     properties: { id: x.id, kind: x.kind, track: x.track || 0, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
   if (dirty.world) map.getSource('world').setData({ type: 'FeatureCollection', features: (state.world || []).map((x) => ({ type: 'Feature',
     properties: { id: x.id, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
+  if (dirty.worldAir) map.getSource('worldair').setData({ type: 'FeatureCollection', features: (state.worldAir || []).map((x) => ({ type: 'Feature',
+    properties: { id: 'air-' + x[0], track: x[3] }, geometry: { type: 'Point', coordinates: [x[2], x[1]] } })) });
   if (dirty.history) {
     const h = state.history, segs = [];
     for (let i = 1; i < h.length; i++) segs.push({ type: 'Feature', properties: { color: h[i].color }, geometry: { type: 'LineString', coordinates: [[h[i - 1].lon, h[i - 1].lat], [h[i].lon, h[i].lat]] } });
@@ -157,14 +168,15 @@ function render() {
     }
     map.getSource('route').setData({ type: 'FeatureCollection', features: feats });
   }
-  dirty = { me: false, objects: false, world: false, history: false, ahead: false, route: false };
+  dirty = { me: false, objects: false, world: false, worldAir: false, history: false, ahead: false, route: false };
 }
 window.update = (s) => {
   const p = typeof s === 'string' ? JSON.parse(s) : s;
-  state = Object.assign(state || { style: 'minimal', scope: 'nearby', observer: null, objects: [], world: [], history: [], ahead: [], route: null, colors: p.colors }, p);
+  state = Object.assign(state || { style: 'minimal', scope: 'nearby', observer: null, objects: [], world: [], worldAir: [], history: [], ahead: [], route: null, colors: p.colors }, p);
   if ('observer' in p) dirty.me = true;
   if ('objects' in p) dirty.objects = true;
   if ('world' in p) dirty.world = true;
+  if ('worldAir' in p) dirty.worldAir = true;
   if ('history' in p) dirty.history = true;
   if ('ahead' in p) dirty.ahead = true;
   if ('route' in p) dirty.route = true;
@@ -182,10 +194,10 @@ map.on('styledata', () => ensureLayers());
 map.on('load', () => ensureLayers());
 map.on('idle', () => { if (!map.getSource('objects')) ensureLayers(); });
 map.on('click', (e) => {
-  const f = map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['planes', 'sats', 'world-sats'].filter((l) => map.getLayer(l)) });
+  const f = map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['planes', 'sats', 'world-sats', 'world-planes'].filter((l) => map.getLayer(l)) });
   send(f.length ? { type: 'select', id: f[0].properties.id } : { type: 'clear' });
 });
-window.addEventListener('message', (e) => { try { const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; if (d && d.objects) window.update(d); } catch (_) {} });
+window.addEventListener('message', (e) => { try { const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; if (d && (d.objects || d.worldAir)) window.update(d); } catch (_) {} });
 send({ type: 'ready' });
 </script></body></html>`;
 }

@@ -49,6 +49,10 @@ export type Settings = {
   earthLabels: boolean;
   /** Earth tab: show the "when was this taken" card (false = a small pill that opens it) */
   earthCard: boolean;
+  /** Earth tab: the live map of what is overhead, or satellite photos of the ground */
+  exploreMode: 'map' | 'earth';
+  /** Earth tab: the top panel (filters, layers, search) is open; folded it is one slim row */
+  topPanel: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -77,6 +81,8 @@ export const DEFAULTS: Settings = {
   earthLayer: 'today',
   earthLabels: true,
   earthCard: true,
+  exploreMode: 'earth',
+  topPanel: true,
 };
 
 const KEY = 'zenith:settings:v1';

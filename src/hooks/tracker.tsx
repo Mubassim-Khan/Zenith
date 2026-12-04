@@ -6,6 +6,7 @@ import { KT_TO_KMH, Observer } from '@/lib/geo';
 import {
   makeCtx, MIN_SUN_DEPRESSION, Pass, periodMinutes, predictPasses, satLook, type SatDef,
 } from '@/lib/orbit';
+import { classify, typeMeta } from '@/lib/satinfo';
 import { GroupId, loadGroup } from '@/lib/tle';
 import { useSettings } from '@/store/settings';
 
@@ -53,6 +54,8 @@ type TrackerState = {
   satStatus: 'loading' | 'ok' | 'error';
   satError: string | null;
   epochAgeH: number;
+  /** progress of the latest satellite download (groups done / total), and what came back */
+  satSync: SatSync;
   objects: Obj[];
   passes: Pass[];
   passProgress: number;
@@ -69,6 +72,14 @@ type TrackerState = {
   /** recent positions per aircraft hex (oldest first), for Flightradar-style trails */
   trails: Map<string, { lat: number; lon: number; altFt: number; t: number }[]>;
   refresh: () => void;
+};
+
+export type SatSync = {
+  busy: boolean; done: number; total: number;
+  /** when the data on screen was downloaded, and whether it came from CelesTrak or the copy on the phone */
+  updatedAt: number; source: 'network' | 'cache' | null; count: number;
+  /** a refresh that fell back to the saved copy (offline, CelesTrak down) */
+  note: string | null;
 };
 
 const Ctx = createContext<TrackerState | null>(null);
@@ -95,6 +106,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [planeStatus, setPlaneStatus] = useState<TrackerState['planeStatus']>('loading');
   const [planeError, setPlaneError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [satSync, setSatSync] = useState<SatSync>({ busy: false, done: 0, total: 0, updatedAt: 0, source: null, count: 0, note: null });
   const [trails] = useState(() => new Map<string, { lat: number; lon: number; altFt: number; t: number }[]>());
 
   // ---- observer (manual override > GPS)
@@ -141,17 +153,32 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     let dead = false;
     if (!hasSats.current) setSatStatus('loading');
     const timer = setTimeout(async () => {
+      const groups = settings.groups as GroupId[];
+      const force = reload > 0;
+      let done = 0;
+      setSatSync((p) => ({ ...p, busy: true, done: 0, total: groups.length, note: null }));
       try {
-        const results = await Promise.all((settings.groups as GroupId[]).map((g) => loadGroup(g, reload > 0)));
+        const results = await Promise.all(groups.map((g) => loadGroup(g, force).then((r) => {
+          done++;
+          if (!dead) setSatSync((p) => ({ ...p, done }));
+          return r;
+        })));
         if (dead) return;
         const byId = new Map<number, SatDef>();
         results.forEach((r) => r.sats.forEach((s) => byId.set(s.norad, s)));
         setSats([...byId.values()]);
         setEpochAgeH(Math.max(...results.map((r) => r.epochAgeH), 0));
         setSatStatus('ok'); setSatError(null);
+        const fromCache = results.some((r) => r.source === 'cache');
+        setSatSync({
+          busy: false, done, total: groups.length, count: byId.size,
+          updatedAt: Math.min(...results.map((r) => r.fetchedAt)), source: fromCache ? 'cache' : 'network',
+          note: force && fromCache ? 'Could not reach CelesTrak, showing the copy saved on this phone' : null,
+        });
       } catch (e: any) {
         if (dead) return;
         setSatStatus('error'); setSatError(e?.message ?? 'Could not load satellite data');
+        setSatSync((p) => ({ ...p, busy: false, note: e?.message ?? 'Could not load satellite data' }));
       }
     }, hasSats.current ? 350 : 0);
     return () => { dead = true; clearTimeout(timer); };
@@ -159,6 +186,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   }, [groupsKey, reload]);
 
   const satDefs = useMemo(() => new Map(sats.map((s) => [s.norad, s])), [sats]);
+  // each satellite's family (station, comms, weather…), worked out once per catalogue, shown wherever it is listed
+  const satTypes = useMemo(() => new Map(sats.map((s) => [s.norad, typeMeta(classify(s.name, s.group)).label])), [sats]);
 
   // ---- passes (background, chunked)
   const obsKey = observer ? `${observer.lat.toFixed(1)},${observer.lon.toFixed(1)}` : '';
@@ -244,7 +273,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       const l = satLook(s, ctx);
       if (!l || l.el < -1) continue;
       objects.push({
-        kind: 'sat', id: `sat-${s.norad}`, name: s.name, sub: `NORAD ${s.norad}`,
+        kind: 'sat', id: `sat-${s.norad}`, name: s.name, sub: `${satTypes.get(s.norad) ?? 'Satellite'} · NORAD ${s.norad}`, type: satTypes.get(s.norad),
         az: l.az, el: l.el, rangeKm: l.range, altKm: l.altKm, speedKmh: l.speedKms * 3600,
         lat: l.lat, lon: l.lon, sunlit: l.sunlit,
       });
@@ -262,7 +291,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       }
     }
     return { objects, sun: { el: ctx.sunEl, az: ctx.sunAz } };
-  }, [now, observer, sats, feed, settings.planesOn]);
+  }, [now, observer, sats, satTypes, feed, settings.planesOn]);
 
   const darkness: TrackerState['darkness'] = live.sun.el <= MIN_SUN_DEPRESSION ? 'night' : live.sun.el < 0 ? 'twilight' : 'day';
 
@@ -323,10 +352,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const value: TrackerState = useMemo(() => ({
     now, observer, locStatus, sun: live.sun, darkness,
-    satStatus, satError, epochAgeH, objects: live.objects, passes, passProgress,
+    satStatus, satError, epochAgeH, satSync, objects: live.objects, passes, passProgress,
     planeStatus, planeError, planeFetchedAt: feed.at, planeSource: feed.src, planeCount: feed.planes.length, bootReady,
     events, satDefs, rawPlanes, trails, refresh,
-  }), [now, observer, locStatus, live, darkness, satStatus, satError, epochAgeH, passes, passProgress,
+  }), [now, observer, locStatus, live, darkness, satStatus, satError, epochAgeH, satSync, passes, passProgress,
     planeStatus, planeError, feed, events, satDefs, rawPlanes, trails, refresh, bootReady]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -46,6 +46,7 @@ export default function ObjectDetail() {
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <BackBar />
         <Screen padTop={false}>
+          {type ? <Row gap={8}><Tag label={type.label} icon={type.icon as IconName} color={c.sat} /><Tag label="Below your horizon" color={c.text3} /></Row> : null}
           <T v="title">{ev?.name ?? 'Out of range'}</T>
           <T v="body">{ev ? `${describeEvent(ev)} Clearly visible ${etaText(ev, t.now)}.` : 'This object is below your horizon or no longer in range.'}</T>
           {ev ? <Button title="Guide me to where it appears" icon="camera" onPress={() => openAR(id)} /> : <Empty icon="planet-outline" title="Nothing to show" body="Try again when it is above your horizon." />}

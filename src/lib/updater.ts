@@ -42,7 +42,8 @@ const KEY_SKIP = 'zenith:update:skip';
 const KEY_SNOOZE = 'zenith:update:snooze'; // JSON { build, until }
 const KEY_LAST = 'zenith:update:lastCheck';
 export const SNOOZE_MS = 24 * 3600_000;
-const AUTO_EVERY_MS = 6 * 3600_000;
+/** every launch and every return to the app checks; this only stops a burst of resumes from spending GitHub's 60 requests / hour */
+const AUTO_EVERY_MS = 3 * 60_000;
 
 /** Automatic checks only make sense in an installed release build on Android. */
 export const autoUpdatesSupported = () => Platform.OS === 'android' && !__DEV__ && CURRENT_BUILD > 0 && !!REPO;
@@ -134,7 +135,7 @@ export async function checkForUpdate(force = false): Promise<CheckResult> {
   }
 }
 
-/** The background check on launch / resume: at most once every few hours, silent on failure. */
+/** The background check on every launch and resume (a few minutes apart at most), silent on failure. "Later" still holds an update back for 24 h. */
 export async function autoCheck(): Promise<UpdateInfo | null> {
   if (!autoUpdatesSupported()) return null;
   const last = Number((await AsyncStorage.getItem(KEY_LAST)) ?? 0);

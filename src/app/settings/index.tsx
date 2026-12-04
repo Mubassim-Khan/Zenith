@@ -3,7 +3,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { Logo, Wordmark } from '@/components/Logo';
 import { SECTIONS, type SectionId } from '@/components/settings/pages';
-import { Header, Item, Screen, Section, T } from '@/components/ui';
+import { BackBar, Header, Item, Screen, Section, T } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
 import { GROUPS } from '@/lib/tle';
 import { CURRENT_BUILD, CURRENT_VERSION } from '@/lib/updater';
@@ -18,7 +18,7 @@ function summary(id: SectionId, s: Settings, t: ReturnType<typeof useTracker>): 
     case 'appearance': return { system: 'Automatic', night: 'Night', day: 'Day', red: 'Red (night vision)' }[s.theme];
     case 'location': return s.manualLocation ? `Manual · ${s.manualLocation.lat.toFixed(2)}, ${s.manualLocation.lon.toFixed(2)}` : 'From GPS';
     case 'satellites': return `${s.groups.map((g) => GROUPS.find((x) => x.id === g)?.label).filter(Boolean).join(', ')} · above ${s.minElev}°`;
-    case 'map': return `${s.mapScope === 'world' ? 'All satellites worldwide' : 'Only above me'}${s.mapSatTypes.length ? ` · ${s.mapSatTypes.length} types` : ''}`;
+    case 'map': return `${s.mapScope === 'world' ? 'Worldwide: satellites and aircraft' : 'Only near me'}${s.mapSatTypes.length ? ` · ${s.mapSatTypes.length} types` : ''}`;
     case 'aircraft': return s.planesOn ? `On · ${s.planeRadiusNm} nm${t.planeSource ? ` · ${t.planeSource}` : ''}` : 'Off';
     case 'notifications': {
       const n = s.watch.length + Object.keys(s.reminders).length;
@@ -37,7 +37,8 @@ export default function SettingsHome() {
   const { c } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Screen>
+      <BackBar />
+      <Screen padTop={false}>
         <Header eyebrow="Zenith" title="Settings" />
         {SECTIONS.map((g) => (
           <Section key={g.label} label={g.label}>

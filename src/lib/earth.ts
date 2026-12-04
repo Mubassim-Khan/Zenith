@@ -2,7 +2,8 @@
  * Earth from above: satellite imagery layers and the facts about them (when each image was taken).
  *  - Detail: Esri World Imagery, sub-metre aerial/satellite photos (streets, buildings). Not live: each area is a mosaic of
  *    the best recent cloud-free photo, often months to a few years old. Its capture date comes from Esri's metadata service.
- *  - Today: NASA GIBS, VIIRS on NOAA-20, true colour, one global picture per day (~375 m per pixel).
+ *  - Today: NASA GIBS, VIIRS on NOAA-20 with NOAA-21 filling its swath gaps, true colour, one global picture per day
+ *    (250 m per pixel); from zoom ~8 the Esri photo mosaic fades in on top.
  *  - Live clouds / Infrared: NASA GIBS, geostationary weather satellites every 10 minutes: GOES-East (Americas, Atlantic),
  *    GOES-West (Pacific) and Himawari-9 (East Asia, Australia, western Pacific). Infrared works by night too, best for storms.
  *  - Night lights: NASA GIBS, VIIRS NOAA-20 day/night band, last night's lights and moonlit clouds.
@@ -14,15 +15,42 @@ export type EarthLayerId = 'detail' | 'today' | 'live' | 'infrared' | 'night';
 export type Cadence = 'photo' | 'daily' | 'live';
 
 /** One raster tile source for the map page. */
-export type TileSpec = { id: string; url: string; maxzoom: number; opacity?: number; attribution: string };
+export type TileSpec = {
+  id: string; url: string; maxzoom: number; opacity?: number; attribution: string;
+  /**
+   * Gap fillers: where `url` has no data (the black wedges between a polar satellite's swaths, or transparent pixels), the
+   * page takes the pixel from the first of these that has one. Composited per tile in the page (JPEG has no transparency).
+   */
+  fill?: string[];
+  /** draw at twice the tile density on high-DPI screens: one zoom level sharper, for coarse (250 m+) imagery */
+  sharp?: boolean;
+  /** fade in with zoom: invisible at [0], fully shown at [1] (sharper imagery taking over from coarse) */
+  fadeIn?: [number, number];
+};
 
-type GibsLayer = { layer: string; tms: string; ext: 'jpg' | 'png'; maxzoom: number; sat?: string };
+type GibsLayer = { layer: string; tms: string; ext: 'jpg' | 'png'; maxzoom: number; sat?: string; /** one picture per day (times are dates) */ daily?: boolean };
 
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
 const GIBS_ATTR = 'Imagery: <a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a> / ESDIS';
 
 export const DAILY_TRUE: GibsLayer = { layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', tms: 'GoogleMapsCompatible_Level9', ext: 'jpg', maxzoom: 9, sat: 'NOAA-20 (VIIRS)' };
 export const NIGHT: GibsLayer = { layer: 'VIIRS_NOAA20_DayNightBand_At_Sensor_Radiance', tms: 'GoogleMapsCompatible_Level8', ext: 'png', maxzoom: 8, sat: 'NOAA-20 (VIIRS day/night band)' };
+/** NOAA-21 flies the same orbit as NOAA-20 half an orbit (~50 min) behind: its swaths land in NOAA-20's gaps */
+const DAILY_TRUE_21: GibsLayer = { ...DAILY_TRUE, layer: 'VIIRS_NOAA21_CorrectedReflectance_TrueColor', sat: 'NOAA-21 (VIIRS)' };
+const NIGHT_21: GibsLayer = { ...NIGHT, layer: 'VIIRS_NOAA21_DayNightBand_At_Sensor_Radiance', sat: 'NOAA-21 (VIIRS day/night band)' };
+/**
+ * HLS (Harmonized Landsat + Sentinel-2): 30 m true colour, about two days behind. Each pass covers only a strip, so a place
+ * is seen every 2-5 days: the "this week" picture stacks the last HLS_DAYS days, newest on top, Sentinel-2 then Landsat.
+ */
+export const HLS: GibsLayer = { layer: 'HLS_S30_Nadir_BRDF_Adjusted_Reflectance', tms: 'GoogleMapsCompatible_Level12', ext: 'png', maxzoom: 12, sat: 'Sentinel-2 + Landsat (HLS)', daily: true };
+const HLS_L: GibsLayer = { ...HLS, layer: 'HLS_L30_Nadir_BRDF_Adjusted_Reflectance' };
+export const HLS_DAYS = 6;
+/** zoom stages of the Daily view: the week's 30 m picture fades in over the 250 m one, then the photo mosaic over that */
+export const WEEK_FADE: [number, number] = [7.5, 9];
+export const PHOTO_FADE: [number, number] = [12.5, 14];
+/** infrared (cloud-top temperature) from the polar satellites' passes: covers what the geostationary disks do not */
+const POLAR_IR: GibsLayer = { layer: 'VIIRS_NOAA20_Brightness_Temp_BandI5_Night', tms: 'GoogleMapsCompatible_Level9', ext: 'png', maxzoom: 9 };
+const POLAR_IR_DAY: GibsLayer = { ...POLAR_IR, layer: 'VIIRS_NOAA20_Brightness_Temp_BandI5_Day' };
 const BLUE_MARBLE = `${GIBS}/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg`;
 
 /** geostationary satellites: colour by day ("GeoColor"; Himawari only has a visible band in GIBS), and clean infrared */
@@ -41,8 +69,8 @@ export const GEO: { id: string; name: string; region: string; lon: number; night
 
 export const EARTH_LAYERS: { id: EarthLayerId; label: string; icon: string; cadence: Cadence; blurb: string }[] = [
   { id: 'detail', label: 'Detail', icon: 'business-outline', cadence: 'photo', blurb: 'Sharpest photos: streets, buildings, mountains. Months to a few years old.' },
-  { id: 'today', label: 'Daily', icon: 'earth-outline', cadence: 'daily', blurb: 'The whole planet in true colour, a new picture every day (NOAA-20).' },
-  { id: 'live', label: 'Live clouds', icon: 'cloudy-outline', cadence: 'live', blurb: 'Weather satellites, a new picture every 10 minutes (daylight side).' },
+  { id: 'today', label: 'Daily', icon: 'earth-outline', cadence: 'daily', blurb: 'The whole planet in true colour, a new picture every day. Zoom in and it sharpens into photos.' },
+  { id: 'live', label: 'Live clouds', icon: 'cloudy-outline', cadence: 'live', blurb: 'Weather satellites, a new picture every 10 minutes. Elsewhere: today’s picture.' },
   { id: 'infrared', label: 'Storms (IR)', icon: 'thunderstorm-outline', cadence: 'live', blurb: 'Cloud-top temperature, day and night: the coldest, brightest tops are the strongest storms.' },
   { id: 'night', label: 'Night lights', icon: 'moon-outline', cadence: 'daily', blurb: 'Cities, fires and moonlit clouds from last night (NOAA-20 day/night band).' },
 ];
@@ -72,16 +100,30 @@ const ESRI_ATTR = 'Imagery: Esri, Vantor, Maxar, Earthstar Geographics and the G
 export function tilesFor(id: EarthLayerId, times: Record<string, string | undefined>, labels: boolean, now = Date.now()): TileSpec[] {
   const out: TileSpec[] = [];
   const daily = times[DAILY_TRUE.layer];
+  // one day's picture, its gaps filled by NOAA-21 the same day, then by NOAA-20 the day before
+  const dailyFilled = (d: string): Pick<TileSpec, 'url' | 'fill'> => ({ url: gibsUrl(DAILY_TRUE, d), fill: [gibsUrl(DAILY_TRUE_21, d), gibsUrl(DAILY_TRUE, stepTime(d, 1, 'daily'))] });
   if (id === 'detail') {
     out.push({ id: 'esri', url: ESRI_IMAGERY, maxzoom: 19, attribution: ESRI_ATTR });
   } else if (id === 'today') {
-    if (daily) out.push({ id: 'viirs', url: gibsUrl(DAILY_TRUE, daily), maxzoom: DAILY_TRUE.maxzoom, attribution: GIBS_ATTR });
+    if (daily) {
+      out.push({ id: 'viirs', ...dailyFilled(daily), maxzoom: DAILY_TRUE.maxzoom, sharp: true, attribution: GIBS_ATTR });
+      // zooming in keeps getting sharper, each stage as fresh as free imagery gets: 250 m yesterday → 30 m this week → sub-metre photos
+      const week = times[HLS.layer];
+      if (week) {
+        const days = Array.from({ length: HLS_DAYS }, (_, i) => stepTime(week, i, 'daily'));
+        const [first, ...rest] = days.flatMap((d) => [gibsUrl(HLS, d), gibsUrl(HLS_L, d)]);
+        out.push({ id: 'week', url: first, fill: rest, maxzoom: HLS.maxzoom, fadeIn: WEEK_FADE, attribution: GIBS_ATTR + ' · HLS: NASA, USGS, ESA' });
+      }
+      out.push({ id: 'close', url: ESRI_IMAGERY, maxzoom: 19, fadeIn: week ? PHOTO_FADE : [7.5, 9.5], attribution: ESRI_ATTR });
+    }
   } else if (id === 'night') {
     const t = times[NIGHT.layer];
-    if (t) out.push({ id: 'dnb', url: gibsUrl(NIGHT, t), maxzoom: NIGHT.maxzoom, attribution: GIBS_ATTR });
+    if (t) out.push({ id: 'dnb', url: gibsUrl(NIGHT, t), fill: [gibsUrl(NIGHT_21, t), gibsUrl(NIGHT, stepTime(t, 1, 'daily'))], maxzoom: NIGHT.maxzoom, sharp: true, attribution: GIBS_ATTR });
   } else {
-    // under the live disks: yesterday's daily picture (visible) or the Blue Marble (infrared), so uncovered regions are not empty
-    if (id === 'live' && daily) out.push({ id: 'under', url: gibsUrl(DAILY_TRUE, daily), maxzoom: DAILY_TRUE.maxzoom, attribution: GIBS_ATTR });
+    // under the live disks, so regions they do not cover (Europe, Africa, West and South Asia) are not empty:
+    // the last daily picture (visible), or the polar satellites' infrared passes over the Blue Marble (infrared)
+    if (id === 'live' && daily) out.push({ id: 'under', ...dailyFilled(daily), maxzoom: DAILY_TRUE.maxzoom, attribution: GIBS_ATTR });
+    else if (id === 'infrared' && daily) out.push({ id: 'under', url: gibsUrl(POLAR_IR, daily), fill: [gibsUrl(POLAR_IR_DAY, daily), BLUE_MARBLE], maxzoom: 8, attribution: GIBS_ATTR });
     else out.push({ id: 'under', url: BLUE_MARBLE, maxzoom: 8, opacity: 0.85, attribution: GIBS_ATTR });
     for (const g of GEO) {
       const vis = times[g.visible.layer];
@@ -98,10 +140,10 @@ export function tilesFor(id: EarthLayerId, times: Record<string, string | undefi
 
 /** The GIBS layers whose newest time a view needs. */
 export function layersNeeded(id: EarthLayerId): GibsLayer[] {
-  if (id === 'today') return [DAILY_TRUE];
+  if (id === 'today') return [DAILY_TRUE, HLS];
   if (id === 'night') return [NIGHT];
   if (id === 'live') return [DAILY_TRUE, ...GEO.map((g) => g.visible), ...GEO.filter((g) => g.nightIr).map((g) => g.infrared)];
-  if (id === 'infrared') return GEO.map((g) => g.infrared);
+  if (id === 'infrared') return [DAILY_TRUE, ...GEO.map((g) => g.infrared)];
   return [];
 }
 
@@ -123,7 +165,7 @@ export function parseLatest(xml: string): string | null {
   return best;
 }
 
-const isDaily = (g: GibsLayer) => g.tms.endsWith('Level9') || g.layer.includes('DayNight');
+const isDaily = (g: GibsLayer) => !!g.daily || g.tms.endsWith('Level9') || g.layer.includes('DayNight');
 const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 const latestCache = new Map<string, { at: number; v: string | null }>();
@@ -153,7 +195,7 @@ export async function latestTime(g: GibsLayer, now = Date.now()): Promise<string
  * slots the satellites publish on). Never later than `latest`.
  */
 export function stepTime(latest: string, back: number, cadence: Cadence, stepMin = 60): string {
-  if (cadence === 'daily') return ymd(Date.parse(`${latest}T00:00:00Z`) - back * 864e5);
+  if (cadence === 'daily') return ymd(Date.parse(`${latest.slice(0, 10)}T00:00:00Z`) - back * 864e5);
   const t = Date.parse(latest) - back * stepMin * 60_000;
   const snapped = Math.floor(t / 600_000) * 600_000;
   return new Date(snapped).toISOString().replace('.000Z', 'Z');
@@ -226,12 +268,49 @@ export function parsePlaces(json: any): Place[] {
   }).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
 }
 
-/** Place search (Photon / OpenStreetMap), biased towards `near` so "Lahore" finds the one in Pakistan, not Virginia. */
+/** Open-Meteo's geocoder (GeoNames data): towns, regions, mountains. Used when Photon refuses or fails. */
+export function parseOpenMeteo(json: any): Place[] {
+  const rs: any[] = Array.isArray(json?.results) ? json.results : [];
+  const zoomFor = (fc: string) => (/^PCL/.test(fc) ? 5 : fc === 'ADM1' ? 7 : /^ADM/.test(fc) ? 9 : fc === 'PPLC' || fc === 'PPLA' ? 11 : /^PPL/.test(fc) ? 12 : /^(MT|PK|VLC)/.test(fc) ? 12 : 10);
+  return rs.map((r) => ({
+    name: String(r.name ?? '—'),
+    detail: [r.admin2 !== r.name ? r.admin2 : null, r.admin1, r.country].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', '),
+    lat: Number(r.latitude), lon: Number(r.longitude), zoom: zoomFor(String(r.feature_code ?? '')),
+  })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+}
+
+/** Who is asking: public geocoders refuse anonymous app traffic (Photon answered the app with 403). Browsers set their own. */
+const APP_HEADERS: Record<string, string> = typeof navigator !== 'undefined' && (navigator as { product?: string }).product === 'ReactNative'
+  ? { 'User-Agent': 'Zenith/1.0 (open-source sky and Earth viewer; https://github.com/Mubassim-Khan/Zenith)', Accept: 'application/json' }
+  : { Accept: 'application/json' };
+
+async function getJson(url: string, ms = 10000) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { headers: APP_HEADERS, signal: ctl.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } finally { clearTimeout(to); }
+}
+
+/**
+ * Place search. Photon (OpenStreetMap: streets, landmarks, buildings) first, biased towards `near` so "Lahore" finds the one
+ * in Pakistan, not Virginia; if Photon refuses or is down, Open-Meteo's geocoder (towns, regions, mountains).
+ */
 export async function searchPlaces(q: string, near?: { lat: number; lon: number } | null): Promise<Place[]> {
   const bias = near ? `&lat=${near.lat.toFixed(2)}&lon=${near.lon.toFixed(2)}&location_bias_scale=0.3` : '';
-  const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=en${bias}`);
-  if (!res.ok) throw new Error(`Search failed (${res.status})`);
-  return parsePlaces(await res.json());
+  try {
+    // OSM often has the same place twice (a peak as a node and as an area): keep one of each name + region
+    const r = parsePlaces(await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en${bias}`))
+      .filter((p, i, a) => a.findIndex((x) => x.name === p.name && x.detail === p.detail) === i).slice(0, 6);
+    if (r.length) return r;
+  } catch { /* fall through to the second geocoder */ }
+  try {
+    return parseOpenMeteo(await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en`));
+  } catch {
+    throw new Error('Search is not available right now. Check your connection and try again.');
+  }
 }
 
 export type Storm = { id: string; name: string; lat: number; lon: number; level: 'Green' | 'Orange' | 'Red'; country: string; to: string };

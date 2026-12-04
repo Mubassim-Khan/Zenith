@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { BodyDot, EventItem, Glyph, openAR, openBody, openObject, openPass, UpcomingRow } from '@/components/kit';
-import { Button, Card, Empty, Header, Item, Loading, Row, Screen, Section, SkeletonCard, StatGrid, T, Tag } from '@/components/ui';
+import { Button, Card, Empty, Header, Item, Loading, Row, Screen, Section, SettingsButton, SkeletonCard, StatGrid, T, Tag } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta } from '@/lib/astro';
@@ -63,6 +63,7 @@ export default function Tonight() {
       <Header
         eyebrow={`${new Date(t.now).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${t.observer ? `${Math.abs(t.observer.lat).toFixed(1)}°${t.observer.lat >= 0 ? 'N' : 'S'} ${Math.abs(t.observer.lon).toFixed(1)}°${t.observer.lon >= 0 ? 'E' : 'W'}` : 'locating…'}`}
         title="Tonight"
+        right={<SettingsButton />}
       />
 
       {!t.observer ? (

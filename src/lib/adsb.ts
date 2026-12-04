@@ -22,6 +22,8 @@ export type RawPlane = {
   category?: string;
   seen?: number;
   emergency?: string;
+  /** country of registration (OpenSky only) */
+  country?: string;
 };
 
 export type PlaneFeed = { planes: RawPlane[]; fetchedAt: number; source: string };
@@ -76,6 +78,59 @@ async function fetchJson(url: string, ms = FEED_TIMEOUT_MS) {
  * that, the result is cached ~30 s, and a 429 backs off for as long as OpenSky asks.
  */
 let osCache: { key: string; at: number; feed: PlaneFeed } | null = null;
+
+/** OpenSky "state vectors" → the readsb-style records the rest of the app uses. Exported for tests. */
+export function parseOpenSky(data: any, now = Date.now()): RawPlane[] {
+  const tNow = typeof data?.time === 'number' ? data.time : now / 1000;
+  const planes: RawPlane[] = [];
+  for (const v of (data?.states ?? []) as any[][]) {
+    const [hex, call, country, timePos, , lon, lat, baro, ground, vel, trk, vr, , geo, squawk] = v;
+    if (lat == null || lon == null || timePos == null) continue;
+    planes.push({
+      hex: String(hex).toLowerCase(), flight: call ? String(call).trim() : undefined, lat, lon,
+      alt_baro: ground ? 'ground' : baro != null ? Math.round(baro * 3.28084) : undefined,
+      alt_geom: geo != null ? Math.round(geo * 3.28084) : undefined,
+      gs: vel != null ? vel * 1.94384 : undefined, track: trk ?? undefined,
+      baro_rate: vr != null ? vr * 196.85 : undefined, seen_pos: Math.max(0, tNow - timePos), squawk: squawk ?? undefined,
+      country: country ? String(country) : undefined,
+    });
+  }
+  return planes;
+}
+
+// ---- every aircraft in the world (Live map, "Worldwide"). One OpenSky call returns ~10,000 airborne aircraft (~1.5 MB) and
+// costs 4 of the 400 free daily credits, so it is fetched at most every WORLD_MIN_MS and shared with the nearby lookup below.
+export const WORLD_MIN_MS = 90_000;
+let worldCache: PlaneFeed | null = null;
+let worldLoading: Promise<PlaneFeed> | null = null;
+/** when OpenSky's free daily limit lets us ask again (0 = not limited) */
+export const openSkyBlockedUntil = () => (Date.now() < osBlockedUntil ? osBlockedUntil : 0);
+export const worldPlanesCached = () => worldCache;
+
+export async function fetchWorldPlanes(force = false): Promise<PlaneFeed> {
+  if (worldCache && !force && Date.now() - worldCache.fetchedAt < WORLD_MIN_MS) return worldCache;
+  if (Date.now() < osBlockedUntil) throw new Error('daily limit');
+  if (worldLoading) return worldLoading;
+  worldLoading = (async () => {
+    const web = process.env.EXPO_OS === 'web';
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25_000);
+    try {
+      // browsers can't read OpenSky (no CORS): the web preview goes through the Metro dev server (metro.config.js)
+      const res = await fetch(web ? '/__opensky' : 'https://opensky-network.org/api/states/all', { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      if (res.status === 429) {
+        const wait = Number(res.headers.get('X-Rate-Limit-Retry-After-Seconds'));
+        osBlockedUntil = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 24 * 3600) : 3600) * 1000;
+        throw new Error('daily limit');
+      }
+      if (!res.ok) throw new Error(`OpenSky responded ${res.status}`);
+      const now = Date.now();
+      worldCache = { planes: parseOpenSky(await res.json(), now).filter((p) => p.alt_baro !== 'ground'), fetchedAt: now, source: 'OpenSky' };
+      return worldCache;
+    } finally { clearTimeout(timer); worldLoading = null; }
+  })();
+  return worldLoading;
+}
 let osBlockedUntil = 0;
 const OS_MIN_MS = 30_000;
 async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed | null> {
@@ -84,6 +139,11 @@ async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed | 
   if (area > 24) { const k = Math.sqrt(24 / area); dLat *= k; dLon *= k; }
   const q = `lamin=${(o.lat - dLat).toFixed(2)}&lamax=${(o.lat + dLat).toFixed(2)}&lomin=${(o.lon - dLon).toFixed(2)}&lomax=${(o.lon + dLon).toFixed(2)}`;
   if (osCache && osCache.key === q && Date.now() - osCache.at < OS_MIN_MS) return osCache.feed;
+  // a fresh worldwide download already has these aircraft: cut the box out of it instead of spending another credit
+  if (worldCache && Date.now() - worldCache.fetchedAt < OS_MIN_MS * 2) {
+    const [la0, la1, lo0, lo1] = [o.lat - dLat, o.lat + dLat, o.lon - dLon, o.lon + dLon];
+    return { ...worldCache, planes: worldCache.planes.filter((p) => p.lat! >= la0 && p.lat! <= la1 && p.lon! >= lo0 && p.lon! <= lo1) };
+  }
   if (Date.now() < osBlockedUntil) return osCache?.key === q ? osCache.feed : null;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12_000);
@@ -98,19 +158,8 @@ async function fetchOpenSky(o: Observer, radiusNm: number): Promise<PlaneFeed | 
     if (!res.ok) throw new Error(`responded ${res.status}`);
     data = await res.json();
   } finally { clearTimeout(timer); }
-  const now = Date.now(), tNow = typeof data.time === 'number' ? data.time : now / 1000;
-  const planes: RawPlane[] = [];
-  for (const v of (data.states ?? []) as any[][]) {
-    const [hex, call, , timePos, , lon, lat, baro, ground, vel, trk, vr, , geo, squawk] = v;
-    if (lat == null || lon == null || timePos == null) continue;
-    planes.push({
-      hex: String(hex).toLowerCase(), flight: call ? String(call).trim() : undefined, lat, lon,
-      alt_baro: ground ? 'ground' : baro != null ? Math.round(baro * 3.28084) : undefined,
-      alt_geom: geo != null ? Math.round(geo * 3.28084) : undefined,
-      gs: vel != null ? vel * 1.94384 : undefined, track: trk ?? undefined,
-      baro_rate: vr != null ? vr * 196.85 : undefined, seen_pos: Math.max(0, tNow - timePos), squawk: squawk ?? undefined,
-    });
-  }
+  const now = Date.now();
+  const planes = parseOpenSky(data, now);
   const feed = { planes, fetchedAt: now, source: 'OpenSky' };
   osCache = { key: q, at: now, feed };
   return feed;

@@ -9,7 +9,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { openObject } from '@/components/kit';
 import { useThemeChange } from '@/components/ThemeTransition';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
-import { Button, Chip, Item, Row, Section, Segmented, Skeleton, SkeletonItem, T, Toggle, tap, type IconName } from '@/components/ui';
+import { Button, Chip, Item, Meter, Row, Section, Segmented, Skeleton, SkeletonItem, T, Toggle, tap, type IconName } from '@/components/ui';
+import { ageText } from '@/lib/earth';
 import { useTracker } from '@/hooks/tracker';
 import { OVERHEAD_EL } from '@/lib/alerts';
 import { remindersSupported } from '@/lib/reminders';
@@ -179,11 +180,14 @@ function MapPage() {
   };
   return (
     <>
-      <Section label="Satellites on the map">
+      <Section label="What the map shows">
         <Box>
           <Segmented value={s.mapScope} onChange={(v) => setSettings({ mapScope: v })} options={[
-            { value: 'world', label: 'All, worldwide', icon: 'globe-outline' }, { value: 'nearby', label: 'Above me', icon: 'navigate-outline' },
+            { value: 'world', label: 'Worldwide', icon: 'globe-outline' }, { value: 'nearby', label: 'Near me', icon: 'navigate-outline' },
           ]} />
+          <T v="small">{s.mapScope === 'world'
+            ? 'Every satellite, and every aircraft in the air (about 10,000), wherever they are. Aircraft near you keep full details; the rest come from OpenSky, refreshed every 90 seconds while the map is open. OpenSky allows about 100 worldwide refreshes a day per connection; after that, the map shows only aircraft near you until the next day.'
+            : 'Only satellites above your horizon and aircraft within your aircraft range.'}</T>
         </Box>
       </Section>
       <Section label="Satellite types" action={s.mapSatTypes.length ? 'Show all' : undefined} onAction={() => setSettings({ mapSatTypes: [] })}>
@@ -349,12 +353,28 @@ function Data() {
       else setMsg(CURRENT_BUILD > 0 ? `You are up to date (version ${CURRENT_VERSION})` : 'Development build: no installed version to compare');
     } finally { setChecking(false); }
   };
-  const loading = t.satStatus === 'loading';
+  const sync = t.satSync;
+  const predicting = !sync.busy && t.passProgress < 1 && sync.count > 0;
+  const busy = sync.busy || predicting;
+  // one bar for the whole refresh: downloading the families is the first half, predicting tonight's passes the second
+  const progress = sync.busy ? (sync.total ? sync.done / sync.total : 0) * 0.5 : predicting ? 0.5 + t.passProgress * 0.5 : 1;
+  const age = t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} days`;
+  const status = sync.busy ? `Downloading orbits · ${sync.done} of ${sync.total} families`
+    : predicting ? `Predicting passes over you · ${Math.round(t.passProgress * 100)}%`
+    : t.satStatus === 'error' ? t.satError ?? 'Failed'
+    : sync.updatedAt ? `${sync.source === 'network' ? 'Downloaded' : 'Saved copy from'} ${ageText(sync.updatedAt, t.now)} · ${sync.count} satellites · orbit data ${age} old`
+    : `Orbit data ${age} old`;
   return (
     <>
       <Section>
-        <Item icon="refresh" iconColor={c.sat} title={loading ? 'Refreshing satellite data…' : 'Refresh satellite data'} loading={loading}
-          sub={t.satStatus === 'error' ? t.satError ?? 'Failed' : `Orbit data ${t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} days`} old`} onPress={t.refresh} />
+        <Item icon="refresh" iconColor={c.sat} title={busy ? 'Refreshing satellite data…' : 'Refresh satellite data'} loading={busy}
+          sub={status} onPress={t.refresh} />
+        {busy || sync.note ? (
+          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md, gap: 6 }}>
+            {busy ? <Meter value={progress} color={c.sat} /> : null}
+            {sync.note ? <T v="small" color={c.warn}>{sync.note}</T> : null}
+          </View>
+        ) : null}
         <Item icon="cloud-download-outline" title={checking ? 'Checking for updates…' : 'Check for updates'} loading={checking}
           sub={msg ?? (CURRENT_BUILD > 0 ? `You have version ${CURRENT_VERSION}` : 'Development build')} onPress={checkNow} />
         <Item icon="play-circle-outline" iconColor={c.text2} title="Replay the introduction" onPress={() => { setSettings({ onboarded: false }); router.replace('/onboarding'); }} />

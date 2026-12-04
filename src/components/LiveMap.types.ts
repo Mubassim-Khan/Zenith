@@ -11,6 +11,8 @@ export type LiveMapProps = {
   objects: Obj[];
   /** satellites anywhere on Earth (the Map tab's "Worldwide" mode); drawn as a lighter layer, refreshed every few seconds */
   world?: Obj[];
+  /** aircraft anywhere in the world (Worldwide mode); a lighter layer under the nearby ones */
+  worldAir?: Obj[];
   scope: 'world' | 'nearby';
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -37,7 +39,7 @@ export function altColor(ft: number) {
 }
 
 /** Props → the compact state the map page renders. */
-export function toMapState(p: LiveMapProps): MapState {
+export function toMapState(p: LiveMapProps): Omit<MapState, 'worldAir'> {
   return {
     style: p.style,
     observer: p.observer ? { lat: p.observer.lat, lon: p.observer.lon } : null,
@@ -49,4 +51,13 @@ export function toMapState(p: LiveMapProps): MapState {
     route: p.route ? { from: { lat: p.route.from.latitude, lon: p.route.from.longitude, code: p.route.from.code }, to: { lat: p.route.to.latitude, lon: p.route.to.longitude, code: p.route.to.code }, flown: !!p.flown } : null,
     colors: { accent: p.c.accent, sat: p.c.sat, plane: p.c.plane, ahead: 'rgba(237,233,225,0.55)' },
   };
+}
+
+/**
+ * The worldwide aircraft as JSON, built separately because it is large (~10,000 aircraft, ~300 kB): callers memoise it on
+ * the array (which changes every ~10 s), not on every one-second render. The selected one is drawn with `objects` instead.
+ */
+export function worldAirJson(worldAir: Obj[] | undefined, selectedId: string | null): string {
+  const rows: MapState['worldAir'] = (worldAir ?? []).filter((o) => o.id !== selectedId).map((o) => [o.id.slice(4), +o.lat.toFixed(2), +o.lon.toFixed(2), Math.round(o.track ?? 0)]);
+  return JSON.stringify(rows);
 }
