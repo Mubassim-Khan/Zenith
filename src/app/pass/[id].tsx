@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
-import { openAR } from '@/components/kit';
+import { openAR, openObject } from '@/components/kit';
+import { SatFacts } from '@/components/SatFacts';
 import { SkyChart } from '@/components/SkyChart';
 import { BackBar, Button, Empty, Item, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
 import { useTracker } from '@/hooks/tracker';
@@ -9,6 +10,8 @@ import { cardinal } from '@/lib/geo';
 import { fmtClock, fmtCountdown, fmtDay, fmtDuration } from '@/lib/format';
 import { passQuality, trajectory, visibilityLabel } from '@/lib/orbit';
 import { cancelReminder, remindersSupported, scheduleReminder } from '@/lib/reminders';
+import { classify, typeMeta } from '@/lib/satinfo';
+import type { IconName } from '@/components/ui';
 import { setSettings, useSettings } from '@/store/settings';
 import { F, space, useTheme } from '@/theme';
 
@@ -27,6 +30,7 @@ export default function PassDetail() {
 
   if (!p) return <View style={{ flex: 1, backgroundColor: c.bg }}><BackBar /><Screen padTop={false}><Empty icon="time-outline" title="Pass has ended" body="Open the Almanac for a fresh list." /></Screen></View>;
 
+  const type = def ? typeMeta(classify(def.name, def.group)) : null;
   const tone = { visible: c.good, daylight: c.warn, eclipsed: c.text3 }[p.visibility];
   const reminderId = s.reminders[p.id];
   const start = p.visFrom ?? p.riseT;
@@ -52,7 +56,7 @@ export default function PassDetail() {
       <BackBar />
       <Screen padTop={false}>
         <View style={{ gap: 8 }}>
-          <Row gap={8}><Tag label={visibilityLabel[p.visibility]} color={tone} solid={p.visibility === 'visible'} /><T v="label">{'★'.repeat(passQuality(p))}{'☆'.repeat(5 - passQuality(p))}</T></Row>
+          <Row gap={8} style={{ flexWrap: 'wrap' }}><Tag label={visibilityLabel[p.visibility]} color={tone} solid={p.visibility === 'visible'} />{type ? <Tag label={type.one} icon={type.icon as IconName} color={c.sat} /> : null}<T v="label">{'★'.repeat(passQuality(p))}{'☆'.repeat(5 - passQuality(p))}</T></Row>
           <T v="display" numberOfLines={1} adjustsFontSizeToFit>{p.name}</T>
           <T v="label">{fmtDay(p.riseT)}</T>
         </View>
@@ -74,6 +78,8 @@ export default function PassDetail() {
         <Button title="Guide me with the camera" icon="camera" onPress={() => openAR(`sat-${p.norad}`)} />
         <Button title={reminderId ? 'Reminder set · tap to cancel' : `Remind me ${s.reminderMinutes} min before`} icon={reminderId ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} />
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
+        {def && type ? <SatFacts def={def} purpose={type.purpose} watched={s.watch.includes(p.norad)} /> : null}
+        <Item title="Where it is right now" sub="Live position, orbit and next passes" icon="planet-outline" onPress={() => openObject(`sat-${p.norad}`)} />
       </Screen>
     </View>
   );

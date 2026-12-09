@@ -13,7 +13,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LogBox, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { BRAND, LaunchIntro } from '@/components/Logo';
+import { BRAND, LaunchIntro, type LaunchStage } from '@/components/Logo';
 import { ThemeTransitionProvider } from '@/components/ThemeTransition';
 import { UpdateGate } from '@/components/UpdatePrompt';
 import { markReady, useBoot } from '@/lib/boot';
@@ -35,7 +35,14 @@ function Boot({ onDone }: { onDone: () => void }) {
   const settings = useSettings();
   // data loaded AND the Sky and Map tabs ready behind the animation (before onboarding those tabs are not mounted yet)
   const ready = t.bootReady && (!settings.onboarded || (b.sky && b.map));
-  return <LaunchIntro ready={ready} onDone={onDone} />;
+  // what is still being waited on, in the order it usually finishes
+  const stage: LaunchStage | undefined = !settings.onboarded ? undefined
+    : t.locStatus === 'loading' ? { label: 'Finding where you are' }
+    : t.satStatus === 'loading' ? { label: 'Downloading satellite orbits', progress: t.satSync.total ? t.satSync.done / t.satSync.total : undefined }
+    : t.observer && t.passProgress < 1 ? { label: 'Predicting passes overhead', progress: t.passProgress }
+    : t.observer && settings.planesOn && t.planeStatus === 'loading' ? { label: 'Listening for aircraft' }
+    : { label: 'Drawing your sky' };
+  return <LaunchIntro ready={ready} onDone={onDone} stage={stage} />;
 }
 
 function Shell() {

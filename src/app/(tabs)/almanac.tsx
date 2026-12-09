@@ -10,6 +10,7 @@ import { describeWindow } from '@/lib/describe';
 import { fmtClock, fmtDay } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
 import { passQuality, visibilityLabel } from '@/lib/orbit';
+import { classify, typeMeta } from '@/lib/satinfo';
 import { useSettings } from '@/store/settings';
 import { space, useTheme } from '@/theme';
 
@@ -125,6 +126,7 @@ function Sats() {
   const s = useSettings();
   const { c } = useTheme();
   const [visibleOnly, setVisibleOnly] = useState(true);
+  const satKind = (norad: number) => { const d = t.satDefs.get(norad); return d ? typeMeta(classify(d.name, d.group)).one : 'Satellite'; };
   const list = useMemo(() => t.passes.filter((p) => p.setT >= t.now && (!visibleOnly || p.visibility === 'visible')).slice(0, 80), [t.passes, t.now, visibleOnly]);
   const groups = useMemo(() => {
     const m = new Map<string, typeof list>();
@@ -144,7 +146,7 @@ function Sats() {
         <Section key={day} label={day}>
           {ps.map((p) => (
             <Item key={p.id} leading={<Glyph kind="sat" color={tone[p.visibility]} />} title={p.name}
-              sub={`${fmtClock(p.riseT, s.hour12)} · ${cardinal(p.riseAz)} → ${cardinal(p.setAz)} · peak ${Math.round(p.peakEl)}° · ${visibilityLabel[p.visibility]} · ${'★'.repeat(passQuality(p))}`}
+              sub={`${satKind(p.norad)} · ${fmtClock(p.riseT, s.hour12)} · ${cardinal(p.riseAz)} → ${cardinal(p.setAz)} · peak ${Math.round(p.peakEl)}° · ${visibilityLabel[p.visibility]} · ${'★'.repeat(passQuality(p))}`}
               trailing={<Countdown startT={p.riseT} endT={p.setT} now={t.now} />} onPress={() => openPass(p.id)} chevron={false} />
           ))}
         </Section>

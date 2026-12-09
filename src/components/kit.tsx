@@ -51,7 +51,7 @@ export function UpcomingRow({ e, now, hour12 }: { e: UpcomingEvent; now: number;
     <Item
       leading={<Glyph kind={e.kind} />}
       title={e.name}
-      sub={`${fmtClock(e.startT, hour12)} · ${cardinal(e.startAz)} → ${cardinal(e.endAz)} · peak ${Math.round(e.peakEl)}°${e.visibility === 'daylight' ? ' · daylight' : ''}`}
+      sub={`${e.detail ? `${e.detail} · ` : ''}${fmtClock(e.startT, hour12)} · ${cardinal(e.startAz)} → ${cardinal(e.endAz)} · peak ${Math.round(e.peakEl)}°${e.visibility === 'daylight' ? ' · daylight' : ''}`}
       trailing={<Countdown startT={e.startT} endT={e.endT} now={now} />}
       onPress={() => (e.passId ? openPass(e.passId) : openObject(e.id))}
       chevron={false}

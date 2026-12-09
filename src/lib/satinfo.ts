@@ -8,18 +8,18 @@ import { useEffect, useState } from 'react';
 
 export type SatType = 'station' | 'comms' | 'nav' | 'weather' | 'earth' | 'science' | 'amateur' | 'military' | 'rocket' | 'debris' | 'other';
 
-export const SAT_TYPES: { id: SatType; label: string; icon: string; purpose: string }[] = [
-  { id: 'station', label: 'Stations', icon: 'home-outline', purpose: 'A crewed space station: people live and work on board, running experiments in microgravity.' },
-  { id: 'comms', label: 'Communications', icon: 'radio-outline', purpose: 'Relays internet, phone, TV or data between places on Earth.' },
-  { id: 'nav', label: 'Navigation', icon: 'navigate-outline', purpose: 'Broadcasts precise time signals that phones and receivers use to work out where they are (GPS, GLONASS, Galileo, BeiDou).' },
-  { id: 'weather', label: 'Weather', icon: 'cloudy-outline', purpose: 'Watches clouds, storms, temperature and moisture for weather forecasts.' },
-  { id: 'earth', label: 'Earth imaging', icon: 'earth-outline', purpose: 'Photographs and measures the ground and oceans: maps, crops, forests, ice and disasters.' },
-  { id: 'science', label: 'Science', icon: 'telescope-outline', purpose: 'A research satellite or space telescope studying space, the Sun or Earth’s physics.' },
-  { id: 'amateur', label: 'Amateur & cubesat', icon: 'school-outline', purpose: 'A small satellite built by students or radio amateurs; many carry ham-radio repeaters anyone licensed can use.' },
-  { id: 'military', label: 'Military', icon: 'shield-outline', purpose: 'Operated by armed forces: reconnaissance, early warning or secure communications. Details are usually not published.' },
-  { id: 'rocket', label: 'Rocket bodies', icon: 'rocket-outline', purpose: 'A spent upper stage of the rocket that launched a satellite, left in orbit. Large and often bright, tumbling as it goes.' },
-  { id: 'debris', label: 'Debris', icon: 'trash-outline', purpose: 'A fragment from a break-up or collision. Tracked so working satellites can avoid it.' },
-  { id: 'other', label: 'Other', icon: 'planet-outline', purpose: 'A satellite whose role is not obvious from public data.' },
+export const SAT_TYPES: { id: SatType; /** one of them, e.g. "Space station" */ one: string; label: string; icon: string; purpose: string }[] = [
+  { id: 'station', one: 'Space station', label: 'Stations', icon: 'home-outline', purpose: 'A crewed space station: people live and work on board, running experiments in microgravity.' },
+  { id: 'comms', one: 'Communications satellite', label: 'Communications', icon: 'radio-outline', purpose: 'Relays internet, phone, TV or data between places on Earth.' },
+  { id: 'nav', one: 'Navigation satellite', label: 'Navigation', icon: 'navigate-outline', purpose: 'Broadcasts precise time signals that phones and receivers use to work out where they are (GPS, GLONASS, Galileo, BeiDou).' },
+  { id: 'weather', one: 'Weather satellite', label: 'Weather', icon: 'cloudy-outline', purpose: 'Watches clouds, storms, temperature and moisture for weather forecasts.' },
+  { id: 'earth', one: 'Earth-imaging satellite', label: 'Earth imaging', icon: 'earth-outline', purpose: 'Photographs and measures the ground and oceans: maps, crops, forests, ice and disasters.' },
+  { id: 'science', one: 'Science satellite', label: 'Science', icon: 'telescope-outline', purpose: 'A research satellite or space telescope studying space, the Sun or Earth’s physics.' },
+  { id: 'amateur', one: 'Amateur / cubesat', label: 'Amateur & cubesat', icon: 'school-outline', purpose: 'A small satellite built by students or radio amateurs; many carry ham-radio repeaters anyone licensed can use.' },
+  { id: 'military', one: 'Military satellite', label: 'Military', icon: 'shield-outline', purpose: 'Operated by armed forces: reconnaissance, early warning or secure communications. Details are usually not published.' },
+  { id: 'rocket', one: 'Rocket body', label: 'Rocket bodies', icon: 'rocket-outline', purpose: 'A spent upper stage of the rocket that launched a satellite, left in orbit. Large and often bright, tumbling as it goes.' },
+  { id: 'debris', one: 'Debris', label: 'Debris', icon: 'trash-outline', purpose: 'A fragment from a break-up or collision. Tracked so working satellites can avoid it.' },
+  { id: 'other', one: 'Satellite', label: 'Other', icon: 'planet-outline', purpose: 'A satellite whose role is not obvious from public data.' },
 ];
 export const typeMeta = (t: SatType) => SAT_TYPES.find((x) => x.id === t)!;
 

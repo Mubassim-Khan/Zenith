@@ -43,6 +43,8 @@ export type UpcomingEvent = {
   visibleNow: boolean;
   passId?: string;
   visibility?: Pass['visibility'];
+  /** what it is: the satellite's category ("Space station") or the aircraft type */
+  detail?: string;
 };
 
 type TrackerState = {
@@ -90,6 +92,10 @@ export const useTracker = () => {
 };
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+/** pass prediction runs in slices this long between yields to the UI... */
+const SLICE_MS = 12;
+/** ...and reports its progress no more often than this */
+const PROGRESS_MS = 300;
 
 export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const settings = useSettings();
@@ -187,7 +193,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const satDefs = useMemo(() => new Map(sats.map((s) => [s.norad, s])), [sats]);
   // each satellite's family (station, comms, weather…), worked out once per catalogue, shown wherever it is listed
-  const satTypes = useMemo(() => new Map(sats.map((s) => [s.norad, typeMeta(classify(s.name, s.group)).label])), [sats]);
+  const satTypes = useMemo(() => new Map(sats.map((s) => [s.norad, typeMeta(classify(s.name, s.group)).one])), [sats]);
 
   // ---- passes (background, chunked)
   const obsKey = observer ? `${observer.lat.toFixed(1)},${observer.lon.toFixed(1)}` : '';
@@ -209,12 +215,17 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         return out.sort((a, b) => a.riseT - b.riseT);
       };
       if (!todo.length) { setPasses(collect()); setPassProgress(1); return; }
+      // Time-sliced: work for SLICE_MS, then hand the thread back so taps, tab switches and animations stay responsive.
+      // Progress goes out at most every PROGRESS_MS, because every update re-renders everything that reads the tracker.
+      let sliceAt = Date.now(), shownAt = 0;
       for (let i = 0; i < todo.length; i++) {
         try { C.by.set(`${todo[i].norad}`, predictPasses(todo[i], observer, C.from, 24, settings.minElev)); } catch { C.by.set(`${todo[i].norad}`, []); }
-        if (i % 6 === 5) {
+        const now = Date.now();
+        if (now - sliceAt >= SLICE_MS) {
           if (dead) return;
-          setPassProgress((i + 1) / todo.length);
+          if (now - shownAt >= PROGRESS_MS) { setPassProgress((i + 1) / todo.length); shownAt = now; }
           await tick();
+          sliceAt = Date.now();
         }
       }
       if (dead) return;
@@ -306,7 +317,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       const ev = planeEvent(raw, feed.at, t, observer, 900);
       if (!ev) continue;
       out.push({
-        key: `air-${raw.hex}`, kind: 'air', id: `air-${raw.hex}`, name: l.call,
+        key: `air-${raw.hex}`, kind: 'air', id: `air-${raw.hex}`, name: l.call, detail: [l.type, l.reg].filter(Boolean).join(' · ') || undefined,
         startT: ev.appearT, startAz: ev.appearAz, startEl: ev.appearEl,
         peakT: ev.closestT, peakAz: ev.closestAz, peakEl: ev.closestEl,
         endT: ev.vanishT, endAz: ev.vanishAz, visibleNow: ev.visibleNow,
@@ -326,7 +337,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       if (p.visibility !== 'visible' && p.visibility !== 'daylight') continue;
       const start = p.visFrom ?? p.riseT;
       list.push({
-        key: p.id, kind: 'sat', id: `sat-${p.norad}`, name: p.name,
+        key: p.id, kind: 'sat', id: `sat-${p.norad}`, name: p.name, detail: satTypes.get(p.norad),
         startT: Math.max(start, t), startAz: p.riseAz, startEl: 10,
         peakT: p.peakT, peakAz: p.peakAz, peakEl: p.peakEl,
         endT: p.visTo ?? p.setT, endAz: p.setAz,
@@ -340,10 +351,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
     list.sort((a, b) => a.startT - b.startT);
     return list;
-  }, [mergeBucket, passes, planeEvents, observer]);
+  }, [mergeBucket, passes, planeEvents, observer, satTypes]);
 
   // Used by the launch animation. Each wait is skipped when it cannot apply (no location yet chosen, aircraft off, a feed that
-  // failed), and before onboarding there is nothing to populate; the animation has its own hard 5 s limit on top of this.
+  // failed), and before onboarding there is nothing to populate; the animation has its own hard 9 s limit on top of this.
   const bootReady = !settings.onboarded
     || (locStatus !== 'loading'
       && satStatus !== 'loading'

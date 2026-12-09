@@ -6,6 +6,7 @@ import { Button, Card, Empty, Header, Item, Loading, Row, Screen, Section, Setti
 import { useAstro } from '@/hooks/astro';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta } from '@/lib/astro';
+import { SAT_TYPES } from '@/lib/satinfo';
 import { describeEvent, describeWindow } from '@/lib/describe';
 import { fmtClock, fmtCountdown, fmtDay } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
@@ -54,6 +55,8 @@ export default function Tonight() {
   }, [a.windows, a.calendar, t.events, t.now, tomorrowNoon, s.hour12, n?.moonIllum]);
 
   const hero = t.events.find((e) => e.visibleNow) ?? t.events.find((e) => e.endT > t.now && e.startT - t.now < 3 * 3600e3);
+  // what the satellite in the hero card is for, in one line (same words as its detail page)
+  const heroInfo = hero?.kind === 'sat' ? SAT_TYPES.find((x) => x.one === hero.detail)?.purpose : undefined;
   const overhead = useMemo(() => t.objects.filter((o) => o.el >= s.minElev).sort((x, y) => y.el - x.el).slice(0, 6), [t.objects, s.minElev]);
   const upcoming = a.calendar.filter((e) => e.date.getTime() > t.now).slice(0, 5);
   const planesUp = t.objects.filter((o) => o.kind === 'air' && o.el > 0).length;
@@ -94,10 +97,11 @@ export default function Tonight() {
       {hero ? (
         <Card tone={kindColor(c, hero.kind)}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Tag label={hero.kind === 'sat' ? 'Satellite pass' : 'Aircraft'} color={kindColor(c, hero.kind)} />
+            <Tag label={hero.kind === 'sat' ? `${hero.detail ?? 'Satellite'} pass` : hero.detail?.split(' · ')[0] ?? 'Aircraft'} color={kindColor(c, hero.kind)} />
             {hero.visibleNow ? <Tag label="Visible now" color={c.good} solid /> : <T v="label">{fmtClock(hero.startT, s.hour12)}</T>}
           </Row>
           <T v="serif" style={{ marginTop: space.md }}>{hero.name}</T>
+          {hero.kind === 'sat' && heroInfo ? <T v="small">{heroInfo}</T> : hero.kind === 'air' && hero.detail ? <T v="small">{hero.detail}</T> : null}
           <Text style={{ fontFamily: F.serif, fontSize: 52, lineHeight: 56, color: hero.visibleNow ? c.good : c.text, fontVariant: ['tabular-nums'] }}>
             {hero.visibleNow ? 'Now' : fmtCountdown((hero.startT - t.now) / 1000)}
           </Text>

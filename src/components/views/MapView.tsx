@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openAR, openObject } from '@/components/kit';
 import { Glass, GlassIcon, Squish } from '@/components/glass';
 import { LiveMap } from '@/components/LiveMap';
+import { Marquee } from '@/components/Marquee';
 import type { MapStyle } from '@/components/LiveMap.types';
 import { FoldButton, ModeSwitch } from '@/components/views/ModeSwitch';
 import { Button, Row, Segmented, StatGrid, T, Tag, tap } from '@/components/ui';
@@ -144,6 +145,8 @@ export function MapView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o?.id, o?.lat, o?.lon, track, t.planeFetchedAt]);
   const count = { air: t.objects.filter((x) => x.kind === 'air').length + worldAir.length, sat: worldOn ? world.length : objects.filter((x) => x.kind === 'sat').length };
+  const airText = airWorld && wp.status === 'limited' ? `world aircraft paused till ${fmtClock(wp.until ?? 0, s.hour12)}` : airWorld && wp.status === 'loading' ? 'loading the world’s aircraft…' : airWorld && wp.feed ? `${count.air.toLocaleString()} aircraft worldwide` : t.planeStatus === 'ok' ? (t.planeCount === 0 ? 'no aircraft nearby' : `${count.air} aircraft`) : t.planeStatus === 'error' ? `aircraft feed offline${t.planeError ? ` (${t.planeError})` : ''}` : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…';
+  const statusText = `${airText} · ${count.sat} satellites ${worldOn ? 'worldwide' : 'up'}`;
   const selType = o?.kind === 'sat' ? typeMeta(typeOf.get(Number(o.id.slice(4))) ?? 'other') : null;
 
   return (
@@ -157,9 +160,9 @@ export function MapView() {
             <FoldButton />
           </Row>
           <Row style={{ justifyContent: 'space-between', marginTop: 8 }}>
-            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, marginRight: 8, fontFamily: F.mono, fontSize: 11, color: 'rgba(237,233,225,0.6)' }}>
-              {airWorld && wp.status === 'limited' ? `world aircraft paused till ${fmtClock(wp.until ?? 0, s.hour12)}` : airWorld && wp.status === 'loading' ? 'loading the world’s aircraft…' : airWorld && wp.feed ? `${count.air.toLocaleString()} aircraft worldwide` : t.planeStatus === 'ok' ? (t.planeCount === 0 ? 'no aircraft nearby' : `${count.air} aircraft`) : t.planeStatus === 'error' ? `aircraft feed offline${t.planeError ? ` (${t.planeError})` : ''}` : t.planeStatus === 'off' ? 'aircraft off' : 'loading aircraft…'} · {count.sat} satellites {worldOn ? 'worldwide' : 'up'}
-            </Text>
+            <Marquee containerStyle={{ flex: 1, marginRight: 8 }} style={{ fontFamily: F.mono, fontSize: 11, color: 'rgba(237,233,225,0.6)' }}>
+              {statusText}
+            </Marquee>
             {s.topPanel ? (
               <Row gap={6}>
                 {(['minimal', 'satellite', 'light'] as MapStyle[]).map((m) => (
@@ -214,14 +217,14 @@ export function MapView() {
       {o ? (
         <Glass scheme="dark" strong radius={radius.lg} style={[styles.sheet, { bottom: insets.bottom + 92 }]}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Tag label={o.kind === 'air' ? (o.type ?? 'Aircraft') : selType?.label ?? 'Satellite'} icon={selType ? selType.icon as IconName : undefined} color={kindColor(c, o.kind)} />
+            <Tag label={o.kind === 'air' ? (o.type ?? 'Aircraft') : selType?.one ?? 'Satellite'} icon={selType ? selType.icon as IconName : undefined} color={kindColor(c, o.kind)} />
             <Squish onPress={() => setSel(null)} hitSlop={10} scaleTo={0.8}><Ionicons name="close" size={18} color="rgba(237,233,225,0.6)" /></Squish>
           </Row>
           <Row style={{ justifyContent: 'space-between', marginTop: 8, alignItems: 'flex-end' }}>
             <View style={{ flex: 1 }}>
               <T v="serif" numberOfLines={1} color="#EDE9E1">{o.name}</T>
-              <T v="small" numberOfLines={1} color="rgba(237,233,225,0.6)">{o.sub}</T>
-              {routeLine ? <T v="small" numberOfLines={1} color="rgba(237,233,225,0.85)">{routeLine}</T> : null}
+              <Marquee style={{ fontFamily: F.sans, fontSize: 13, color: 'rgba(237,233,225,0.6)' }}>{o.sub}</Marquee>
+              {routeLine ? <Marquee style={{ fontFamily: F.sans, fontSize: 13, color: 'rgba(237,233,225,0.85)' }}>{routeLine}</Marquee> : null}
             </View>
             {o.kind === 'air' && o.vrFpm ? <Tag label={o.vrFpm > 300 ? 'Climbing' : o.vrFpm < -300 ? 'Descending' : 'Level'} icon={o.vrFpm > 300 ? 'trending-up' : o.vrFpm < -300 ? 'trending-down' : 'remove'} /> : null}
           </Row>

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EarthMap } from '@/components/earth/EarthMap';
 import type { EarthState } from '@/components/earth/earthHtml';
 import { Glass, GlassIcon, Squish } from '@/components/glass';
+import { Marquee } from '@/components/Marquee';
 import { Skeleton, tap, type IconName } from '@/components/ui';
 import { FoldButton, ModeSwitch } from '@/components/views/ModeSwitch';
 import { useTracker } from '@/hooks/tracker';
@@ -195,7 +196,7 @@ export function EarthView() {
                 <FoldButton />
               </View>
               <View style={[styles.row, { marginTop: 8 }]}>
-                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontFamily: F.mono, fontSize: 11, color: DIM }}>{s.topPanel ? meta.blurb : `${meta.label} · ${meta.blurb}`}</Text>
+                <Marquee containerStyle={{ flex: 1 }} style={{ fontFamily: F.mono, fontSize: 11, color: DIM }}>{s.topPanel ? meta.blurb : `${meta.label} · ${meta.blurb}`}</Marquee>
                 {s.topPanel ? (
                   <GlassIcon size={30} label="Place names" active={s.earthLabels} accent={c.accent} onPress={() => { tap(); setSettings({ earthLabels: !s.earthLabels }); }}>
                     <Ionicons name="text" size={13} color={s.earthLabels ? c.accent : INK} />
@@ -217,7 +218,7 @@ export function EarthView() {
                   <Ionicons name="location-outline" size={15} color={DIM} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text numberOfLines={1} style={{ fontFamily: F.sansMedium, fontSize: 14, color: INK }}>{p.name}</Text>
-                    {p.detail ? <Text numberOfLines={1} style={styles.small}>{p.detail}</Text> : null}
+                    {p.detail ? <Marquee style={styles.small}>{p.detail}</Marquee> : null}
                   </View>
                 </Squish>
               ))}
@@ -279,7 +280,7 @@ export function EarthView() {
                   : photoNow?.date ? (
                     <>
                       <Text style={styles.big}>{fmtDate(Date.parse(`${photoNow.date}T12:00:00Z`))} · {ageText(Date.parse(`${photoNow.date}T12:00:00Z`))}</Text>
-                      <Text numberOfLines={1} style={styles.small}>{[photoNow.resolutionM ? `${photoNow.resolutionM < 1 ? `${Math.round(photoNow.resolutionM * 100)} cm` : `${photoNow.resolutionM} m`} per pixel` : null, photoNow.source, photoNow.provider].filter(Boolean).join(' · ')}</Text>
+                      <Marquee style={styles.small}>{[photoNow.resolutionM ? `${photoNow.resolutionM < 1 ? `${Math.round(photoNow.resolutionM * 100)} cm` : `${photoNow.resolutionM} m`} per pixel` : null, photoNow.source, photoNow.provider].filter(Boolean).join(' · ')}</Marquee>
                     </>
                   ) : <Text style={styles.big}>Undated mosaic{photoNow?.resolutionM ? ` · ${photoNow.resolutionM} m per pixel` : ''}</Text>
               ) : loading && !Object.keys(times).length ? (
@@ -289,17 +290,17 @@ export function EarthView() {
               ) : stage === 'week' && weekTime && weekFrom ? (
                 <>
                   <Text style={styles.big}>{fmtDay(weekFrom)} – {fmtDate(Date.parse(`${weekTime}T12:00:00Z`))} · newest {ageText(Date.parse(`${weekTime}T12:00:00Z`))}</Text>
-                  <Text numberOfLines={1} style={styles.small}>30 m per pixel · Sentinel-2 + Landsat passes, newest on top</Text>
+                  <Marquee style={styles.small}>30 m per pixel · Sentinel-2 + Landsat passes, newest on top</Marquee>
                 </>
               ) : meta.cadence === 'daily' && shownDaily ? (
                 <>
                   <Text style={styles.big}>{fmtDate(Date.parse(`${shownDaily}T12:00:00Z`))} · {ageText(Date.parse(`${shownDaily}T12:00:00Z`))}</Text>
-                  <Text numberOfLines={1} style={styles.small}>{layer === 'night' ? 'Overnight passes of NOAA-20 and NOAA-21' : '250 m per pixel · NOAA-20 + NOAA-21 passes, stitched'}{shownDaily === todayUTC() ? ' · still filling in' : ''}</Text>
+                  <Marquee style={styles.small}>{`${layer === 'night' ? 'Overnight passes of NOAA-20 and NOAA-21' : '250 m per pixel · NOAA-20 + NOAA-21 passes, stitched'}${shownDaily === todayUTC() ? ' · still filling in' : ''}`}</Marquee>
                 </>
               ) : newestLive ? (
                 <>
                   <Text style={styles.big}>{fmtTime(newestLive, s.hour12)} · {ageText(newestLive)}</Text>
-                  <Text numberOfLines={2} style={styles.small}>{liveTimes.map((x) => `${x.g.name}${x.ir ? ' (night, infrared)' : ''} ${fmtTime(Date.parse(x.t), s.hour12)}`).join(' · ')}</Text>
+                  <Marquee style={styles.small}>{liveTimes.map((x) => `${x.g.name}${x.ir ? ' (night, infrared)' : ''} ${fmtTime(Date.parse(x.t), s.hour12)}`).join(' · ')}</Marquee>
                 </>
               ) : <Text style={styles.big}>—</Text>}
             </View>

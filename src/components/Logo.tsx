@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, Text, useWindowDimensions } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming,
 } from 'react-native-reanimated';
@@ -49,7 +49,19 @@ const ACircle = Animated.createAnimatedComponent(Circle);
 /** The animation always plays through once (the Z, the target, the name), never shows for less than this... */
 const MIN_MS = 1250;
 /** ...and never for longer than this in total, whether or not the data has arrived. */
-const MAX_MS = 5000;
+const MAX_MS = 9000;
+/** the loading line appears only if the data takes longer than the animation itself */
+const LOADING_AFTER_MS = 1300;
+/** while waiting: one light-hearted line at a time, swapped every couple of seconds */
+const QUIPS = [
+  'Setting up the telescope…', 'Polishing the lens…', 'Counting the stars…', 'Finding north…', 'Waking the satellites…',
+  'Asking the Moon where it is…', 'Tuning in to air traffic…', 'Lining up the horizon…', 'Plotting orbits…', 'Waiting for the clouds to part…',
+];
+const QUIP_MS = 1700;
+
+/** What the app is actually doing right now during launch, shown under the light-hearted line. */
+export type LaunchStage = { label: string; progress?: number };
+
 /** exit: a short anticipation squeeze, then a dive into the target's core until it fills the screen, then a dissolve */
 const ANTICIPATE_MS = 150;
 const DIVE_MS = 680;
@@ -68,7 +80,7 @@ const DIVE_SCALE = 110; // the core is ~6 px across at launch size; this makes i
  * Hard limit: the dissolve is forced to finish by MAX_MS even if the data is still loading.
  * The overlay extends past the screen edges, so it covers the status and navigation bars too.
  */
-export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+export function LaunchIntro({ ready, onDone, stage }: { ready: boolean; onDone: () => void; stage?: LaunchStage }) {
   const { width: W } = useWindowDimensions();
   const trace = useSharedValue(0); // the pen, 0..1 along the Z
   const target = useSharedValue(0); // zenith target pop, 0..1
@@ -76,6 +88,8 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
   const wait = useSharedValue(0); // repeating pulse while waiting for data, 0..1
   const words = useSharedValue(0); // wordmark + lift, 0..1
   const exit = useSharedValue(0); // dissolve, 0..1
+  const loading = useSharedValue(0); // the loading line at the bottom, 0..1
+  const [quip, setQuip] = useState(() => Math.floor(Math.random() * QUIPS.length));
   const started = useRef(Date.now());
   const leaving = useRef(false);
   const readyRef = useRef(ready);
@@ -85,11 +99,14 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
   const leave = React.useCallback(() => {
     if (leaving.current) return;
     leaving.current = true;
+    loading.set(withTiming(0, { duration: 160 }));
+    // safety net if frames stall and the dissolve callback never fires; counted from now, so the dive always gets to finish
+    setTimeout(onDone, EXIT_MS + 1500);
     exit.value = withSequence(
       withTiming(A, { duration: ANTICIPATE_MS, easing: Easing.out(Easing.quad) }),
       withTiming(1, { duration: DIVE_MS, easing: Easing.in(Easing.cubic) }, (done) => { if (done) runOnJS(onDone)(); }),
     );
-  }, [exit, onDone]);
+  }, [exit, loading, onDone]);
 
   useEffect(() => {
     const out = Easing.out(Easing.cubic);
@@ -101,9 +118,10 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
     wait.value = withDelay(1000, withRepeat(withTiming(1, { duration: 1000, easing: out }), -1, false));
     // hard limit: start dissolving early enough that the whole thing is gone by MAX_MS
     const cap = setTimeout(leave, MAX_MS - EXIT_MS);
-    const hardStop = setTimeout(onDone, MAX_MS + 100); // if frames stall and the dissolve callback never fires
-    return () => { clearTimeout(cap); clearTimeout(hardStop); };
-  }, [trace, target, ring, wait, words, leave, onDone]);
+    const show = setTimeout(() => { if (!leaving.current) loading.set(withTiming(1, { duration: 360, easing: out })); }, LOADING_AFTER_MS);
+    const swap = setInterval(() => setQuip((q) => (q + 1 + Math.floor(Math.random() * (QUIPS.length - 1))) % QUIPS.length), QUIP_MS);
+    return () => { clearTimeout(cap); clearTimeout(show); clearInterval(swap); };
+  }, [trace, target, ring, wait, words, loading, leave]);
 
   // leave as soon as the data is in, but not before the first pass of the animation has played
   useEffect(() => {
@@ -140,6 +158,9 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
     transform: [{ translateY: 16 * (1 - words.value) + 10 * Math.min(1, exit.value / A) }],
   }));
 
+  const loadStyle = useAnimatedStyle(() => ({ opacity: loading.value, transform: [{ translateY: 8 * (1 - loading.value) }] }));
+  const pct = stage?.progress != null ? Math.max(0.04, Math.min(1, stage.progress)) : null;
+
   const size = Math.min(200, W * 0.56); // 200 matches the native splash image width in app.json
   return (
     <Animated.View pointerEvents="none" style={[styles.overlay, overlay]}>
@@ -161,8 +182,23 @@ export function LaunchIntro({ ready, onDone }: { ready: boolean; onDone: () => v
           <Text style={styles.tag}>EVERYTHING ABOVE YOU</Text>
         </Animated.View>
       </Animated.View>
+      <Animated.View style={[styles.loading, loadStyle]}>
+        <Text key={quip} style={styles.quip}>{QUIPS[quip]}</Text>
+        {stage ? <Text style={styles.stage} numberOfLines={1}>{stage.label.toUpperCase()}</Text> : null}
+        <View style={styles.track}>
+          {pct != null ? <View style={[styles.fill, { width: `${pct * 100}%` }]} /> : <Indeterminate />}
+        </View>
+      </Animated.View>
     </Animated.View>
   );
+}
+
+/** A short bar sweeping across the track when there is no percentage to show. */
+function Indeterminate() {
+  const x = useSharedValue(0);
+  useEffect(() => { x.set(withRepeat(withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.quad) }), -1, true)); }, [x]);
+  const st = useAnimatedStyle(() => ({ left: `${x.value * 70}%` }));
+  return <Animated.View style={[styles.fill, { position: 'absolute', width: '30%' }, st]} />;
 }
 
 const styles = StyleSheet.create({
@@ -171,5 +207,11 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   words: { position: 'absolute', top: '100%', marginTop: 20, alignItems: 'center', width: 320 },
   name: { fontFamily: F.serif, fontSize: 46, color: '#FFFFFF', letterSpacing: 0.4 },
+  // the overlay bleeds 160 px past the screen, so this sits ~64 px above the real bottom edge
+  loading: { position: 'absolute', bottom: 160 + 64, left: 160 + 40, right: 160 + 40, alignItems: 'center' },
+  quip: { fontFamily: F.serif, fontSize: 17, color: '#FFFFFF' },
+  stage: { fontFamily: F.monoMedium, fontSize: 9.5, letterSpacing: 1.8, color: 'rgba(255,255,255,0.72)', marginTop: 6 },
+  track: { width: 140, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.25)', marginTop: 12, overflow: 'hidden' },
+  fill: { height: 2, borderRadius: 1, backgroundColor: '#FFFFFF' },
   tag: { fontFamily: F.monoMedium, fontSize: 10.5, letterSpacing: 2.6, color: 'rgba(255,255,255,0.85)', marginTop: 4 },
 });

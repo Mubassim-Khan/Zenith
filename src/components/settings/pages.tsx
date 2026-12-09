@@ -281,7 +281,7 @@ function Notifications() {
           const next = nextOf.get(d.norad);
           return (
             <Item key={d.norad} icon={type.icon as IconName} iconColor={c.sat} title={d.name}
-              sub={`${type.label}${next ? ` · next pass ${hhmm(next)}` : ' · no pass in the next 24 h'}`}
+              sub={`${type.one}${next ? ` · next pass ${hhmm(next)}` : ' · no pass in the next 24 h'}`}
               onPress={() => openObject(`sat-${d.norad}`)} chevron={false}
               trailing={<Toggle label={`Watch ${d.name}`} value={s.watch.includes(d.norad)} onChange={() => toggleWatch(d.norad)} />} />
           );
