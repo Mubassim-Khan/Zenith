@@ -79,6 +79,7 @@ export function MapView() {
     return typesKey.split(',').includes(typeOf.get(norad) ?? 'other');
   }, [typesKey, typeOf]);
   const [typesOpen, setTypesOpen] = useState(false);
+  const [folded, setFolded] = useState(false); // the selection card as one slim strip
   const toggleType = (id: SatType) => {
     const cur = s.mapSatTypes;
     setSel(null);
@@ -151,7 +152,7 @@ export function MapView() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0B0B0A' }}>
-      <LiveMap observer={t.observer} objects={objects} world={world} worldAir={worldAir} scope={scope === 'world' && (worldOn || airWorld) ? 'world' : 'nearby'} selectedId={o ? sel : null} onSelect={setSel} history={history} flown={!!track?.length} ahead={route ? undefined : ahead} route={route} style={style} c={c} />
+      <LiveMap observer={t.observer} objects={objects} world={world} worldAir={worldAir} scope={scope === 'world' && (worldOn || airWorld) ? 'world' : 'nearby'} selectedId={o ? sel : null} onSelect={(id) => { if (id) setSel(id); }} history={history} flown={!!track?.length} ahead={route ? undefined : ahead} route={route} style={style} c={c} />
 
       <View style={[styles.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <Glass scheme="dark" strong radius={radius.lg} style={styles.bar}>
@@ -215,10 +216,50 @@ export function MapView() {
       </View>
 
       {o ? (
-        <Glass scheme="dark" strong radius={radius.lg} style={[styles.sheet, { bottom: insets.bottom + 92 }]}>
+        <Glass scheme="dark" strong radius={radius.lg} style={[styles.sheet, folded ? styles.sheetFolded : null, { bottom: insets.bottom + 92 }]}>
+          {folded ? (
+            <>
+              <Row style={{ justifyContent: 'space-between' }} gap={8}>
+                <Row gap={8} style={{ flex: 1 }}>
+                  <T v="heading" numberOfLines={1} color="#EDE9E1" style={{ flexShrink: 1 }}>{o.kind === 'air' ? (flight?.flightNo ?? o.name) : o.name}</T>
+                  <T v="small" numberOfLines={1} color="rgba(237,233,225,0.6)" style={{ flexShrink: 1 }}>{o.kind === 'air' ? (flight?.airline ?? o.type ?? '') : selType?.one ?? ''}</T>
+                </Row>
+                <Squish onPress={() => { tap(); setFolded(false); }} hitSlop={10} scaleTo={0.8} accessibilityLabel="Expand details"><Ionicons name="chevron-up" size={20} color="rgba(237,233,225,0.8)" /></Squish>
+                <Squish onPress={() => setSel(null)} hitSlop={10} scaleTo={0.8} accessibilityLabel="Stop tracking"><Ionicons name="close" size={18} color="rgba(237,233,225,0.6)" /></Squish>
+              </Row>
+              {o.kind === 'air' && flight?.origin && flight.destination ? (
+                <View style={{ marginTop: 8, gap: 5 }}>
+                  <Row gap={10}>
+                    <Text style={styles.code}>{flight.origin.iata ?? flight.origin.icao ?? '—'}</Text>
+                    <View style={{ flex: 1, height: 18, justifyContent: 'center' }}>
+                      <View style={{ height: 2, borderRadius: 1, backgroundColor: 'rgba(237,233,225,0.2)' }} />
+                      <View style={{ position: 'absolute', left: 0, height: 2, borderRadius: 1, width: `${Math.round((prog?.fraction ?? 0) * 100)}%`, backgroundColor: c.plane }} />
+                      <View style={{ position: 'absolute', left: `${Math.round((prog?.fraction ?? 0) * 100)}%`, marginLeft: -9 }}><Ionicons name="airplane" size={18} color={c.plane} style={{ transform: [{ rotate: '90deg' }] }} /></View>
+                    </View>
+                    <Text style={styles.code}>{flight.destination.iata ?? flight.destination.icao ?? '—'}</Text>
+                  </Row>
+                  <Row style={{ justifyContent: 'space-between' }}>
+                    <T v="small" color="rgba(237,233,225,0.7)">{prog?.departedT ? `Dep ${fmtClock(prog.departedT, s.hour12)}` : 'Dep —'}</T>
+                    {prog ? <T v="small" color="rgba(237,233,225,0.5)">{Math.round(prog.fraction * 100)}%</T> : null}
+                    <T v="small" color="rgba(237,233,225,0.7)">{prog?.etaT ? `Arr ${fmtClock(prog.etaT, s.hour12)}` : 'Arr —'}</T>
+                  </Row>
+                </View>
+              ) : (
+                <T v="small" color="rgba(237,233,225,0.7)" style={{ marginTop: 6 }} numberOfLines={1}>
+                  {o.kind === 'air'
+                    ? `${flightLevel(Math.round(o.altKm / 0.0003048))} · ${Math.round(o.speedKmh / 1.852)} kt${o.track != null ? ` · ${Math.round(o.track)}°` : ''}${flight === undefined ? ' · looking up route…' : ''}`
+                    : `${fmtDist(o.altKm, s.units)} up · ${o.sunlit ? 'sunlit' : 'in shadow'} · ${Math.round(o.el)}° ${cardinal(o.az)}`}
+                </T>
+              )}
+            </>
+          ) : (
+          <>
           <Row style={{ justifyContent: 'space-between' }}>
             <Tag label={o.kind === 'air' ? (o.type ?? 'Aircraft') : selType?.one ?? 'Satellite'} icon={selType ? selType.icon as IconName : undefined} color={kindColor(c, o.kind)} />
-            <Squish onPress={() => setSel(null)} hitSlop={10} scaleTo={0.8}><Ionicons name="close" size={18} color="rgba(237,233,225,0.6)" /></Squish>
+            <Row gap={14}>
+              <Squish onPress={() => { tap(); setFolded(true); }} hitSlop={10} scaleTo={0.8} accessibilityLabel="Collapse details"><Ionicons name="chevron-down" size={20} color="rgba(237,233,225,0.8)" /></Squish>
+              <Squish onPress={() => setSel(null)} hitSlop={10} scaleTo={0.8} accessibilityLabel="Stop tracking"><Ionicons name="close" size={18} color="rgba(237,233,225,0.6)" /></Squish>
+            </Row>
           </Row>
           <Row style={{ justifyContent: 'space-between', marginTop: 8, alignItems: 'flex-end' }}>
             <View style={{ flex: 1 }}>
@@ -253,6 +294,8 @@ export function MapView() {
               <Button title="Details" small kind="glass" onPress={() => openObject(o.id)} style={{ flex: 1 }} />
             </Row>
           )}
+          </>
+          )}
         </Glass>
       ) : null}
     </View>
@@ -263,6 +306,8 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: space.lg },
   bar: { padding: space.md },
   sheet: { position: 'absolute', left: space.lg, right: space.lg, padding: space.lg },
+  sheetFolded: { paddingVertical: space.md },
+  code: { fontFamily: F.monoMedium, fontSize: 15, color: '#EDE9E1', letterSpacing: 0.5 },
   scope: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent' },
   scopeOn: { backgroundColor: 'rgba(237,233,225,0.16)', borderColor: 'rgba(237,233,225,0.35)' },
 });
