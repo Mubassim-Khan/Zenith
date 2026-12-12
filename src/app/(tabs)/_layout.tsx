@@ -147,8 +147,8 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 18, right: 18 },
-  bar: { height: BAR_H, flexDirection: 'row', alignItems: 'center' },
+  wrap: { position: 'absolute', left: 18, right: 18, alignItems: 'center' },
+  bar: { height: BAR_H, flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: 560 },
   shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 22, shadowOffset: { width: 0, height: 10 } },
   lens: { position: 'absolute', top: INSET, height: BAR_H - INSET * 2 },
   item: { flex: 1, height: BAR_H, alignItems: 'center', justifyContent: 'center', gap: 2 },

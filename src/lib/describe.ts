@@ -1,6 +1,6 @@
 import type { Obj, UpcomingEvent } from '@/hooks/tracker';
 import { PLANE_MAX_RANGE_KM, PLANE_MIN_EL } from './adsb';
-import type { Window } from './astro';
+import type { Night, Window } from './astro';
 import { fmtClock, fmtCountdown } from './format';
 import { cardinal } from './geo';
 
@@ -38,3 +38,15 @@ export function verdict(o: Obj, darkness: 'day' | 'twilight' | 'night', minElev:
 }
 
 export const moveDirection = (fromAz: number, toAz: number) => `${cardinal(fromAz)} → ${cardinal(toAz)}`;
+
+/** The night in one sentence: the Moon, then how good the dark will be. */
+export function describeNight(n: Night, hour12: boolean, bortle?: number | null) {
+  const moon = n.moonIllum > 0.75 ? `A bright ${n.moonName.toLowerCase()}` : n.moonIllum > 0.35 ? `A ${n.moonName.toLowerCase()}` : n.moonIllum > 0.05 ? `A thin ${n.moonName.toLowerCase()}` : 'No Moon';
+  const sunrise = n.sunrise?.getTime() ?? Infinity, sunset = n.sunset?.getTime() ?? 0;
+  const moonWhen = n.moonIllum <= 0.05 ? 'to spoil the dark'
+    : n.moonrise && n.moonrise.getTime() > sunset && n.moonrise.getTime() < sunrise ? `rises at ${fmtClock(n.moonrise, hour12)}`
+    : n.moonset && n.moonset.getTime() < sunrise && n.moonset.getTime() > sunset ? `sets at ${fmtClock(n.moonset, hour12)}`
+    : 'is up for most of the night';
+  const quality = bortle != null && bortle >= 7 ? 'city light hides faint stars, so planets, the Moon and satellites it is' : bortle != null && bortle >= 5 && n.darkScore >= 5 ? 'good for bright stars and planets from here' : n.darkScore >= 8 ? 'an excellent night for faint stars' : n.darkScore >= 5 ? 'a decent night once the Moon is low' : 'best for planets, the Moon and satellites';
+  return `${moon} ${moonWhen}: ${quality}.`;
+}

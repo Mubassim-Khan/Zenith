@@ -11,7 +11,10 @@ export function configureNotifications() {
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
   });
   if (Platform.OS === 'android') {
+    /* eslint-disable import/namespace -- AndroidImportance exists at runtime; the plugin cannot see it */
     Notifications.setNotificationChannelAsync('passes', { name: 'Pass reminders', importance: Notifications.AndroidImportance.HIGH }).catch(() => {});
+    Notifications.setNotificationChannelAsync('digest', { name: 'Evening sky briefing', importance: Notifications.AndroidImportance.DEFAULT }).catch(() => {});
+    /* eslint-enable import/namespace */
   }
 }
 

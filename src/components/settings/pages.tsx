@@ -262,6 +262,8 @@ function Notifications() {
     <>
       {!remindersSupported ? <T v="small" color={c.warn}>Notifications need the Android or iOS app; on the web these choices are saved but nothing is scheduled.</T> : null}
       <Section label="Automatic alerts">
+        <Item title="Evening sky briefing" sub="A note a little before sunset: the Moon, how dark it gets, what is worth stepping out for"
+          trailing={<Toggle label="Evening sky briefing" value={s.digest} onChange={(v) => setSettings({ digest: v, digestDismissed: true })} />} />
         <Item title="Passing overhead" sub={`Any loaded satellite that climbs above ${OVERHEAD_EL}°, nearly straight up`}
           trailing={<Toggle label="Passing overhead" value={s.alerts.overhead} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, overhead: v } })} />} />
         <Item title="Visible passes" sub="Any pass you can see with your eyes: sunlit satellite, dark sky"
@@ -375,6 +377,8 @@ function Data() {
             {sync.note ? <T v="small" color={c.warn}>{sync.note}</T> : null}
           </View>
         ) : null}
+        <Item icon="cloud-offline-outline" iconColor={c.good} title="Ready for no signal"
+          sub={`${t.satSync.updatedAt ? `Orbits saved (${age} old): the sky, passes and your sky log work offline. ` : 'Orbits not saved yet: connect once. '}Aircraft, weather and Earth imagery need a connection.`} />
         <Item icon="cloud-download-outline" title={checking ? 'Checking for updates…' : 'Check for updates'} loading={checking}
           sub={msg ?? (CURRENT_BUILD > 0 ? `You have version ${CURRENT_VERSION}` : 'Development build')} onPress={checkNow} />
         <Item icon="play-circle-outline" iconColor={c.text2} title="Replay the introduction" onPress={() => { setSettings({ onboarded: false }); router.replace('/onboarding'); }} />

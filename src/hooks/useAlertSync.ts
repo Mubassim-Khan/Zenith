@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { syncAlerts } from '@/lib/alerts';
+import { syncDigest } from '@/lib/digest';
 import { useSettings } from '@/store/settings';
 import { useTracker } from './tracker';
 
@@ -29,6 +30,16 @@ export function useAlertSync(enabled: boolean) {
 
 export function AlertSync({ enabled }: { enabled: boolean }) {
   useAlertSync(enabled);
+  // the evening briefing is rescheduled on every launch so its text is fresh
+  const t = useTracker();
+  const s = useSettings();
+  const lat = t.observer?.lat, lon = t.observer?.lon;
+  useEffect(() => {
+    if (!enabled || lat == null || lon == null) return;
+    const h = setTimeout(() => { syncDigest(s.digest, { ...t.observer!, lat, lon }, s.hour12).catch(() => {}); }, 4000);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, s.digest, s.hour12, lat, lon]);
   // tapping a pass alert opens that pass
   useEffect(() => {
     if (!enabled || Platform.OS === 'web') return;

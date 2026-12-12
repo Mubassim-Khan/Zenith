@@ -103,3 +103,9 @@ export const useTheme = () => useContext(Ctx);
 
 /** Object-kind colours (satellites cool, aircraft warm). */
 export const kindColor = (c: Palette, k: string) => (k === 'sat' ? c.sat : k === 'air' ? c.plane : c.accent);
+
+/** Renders its children in one fixed theme whatever the user chose (the observing screen is always red, to keep eyes dark-adapted). */
+export function ForceTheme({ mode, children }: { mode: Mode; children: React.ReactNode }) {
+  const value = useMemo(() => ({ c: PALETTES[mode], mode, dark: mode !== 'day' }), [mode]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

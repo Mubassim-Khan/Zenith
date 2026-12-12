@@ -61,7 +61,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "tsx __tests__/verify.ts && tsx __tests__/astro.ts && tsx __tests__/orientation.ts && tsx __tests__/updater.ts && tsx __tests__/details.ts",
+    "test": "tsx __tests__/verify.ts && tsx __tests__/astro.ts && tsx __tests__/orientation.ts && tsx __tests__/updater.ts && tsx __tests__/details.ts && tsx __tests__/smart.ts",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
   },

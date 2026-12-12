@@ -29,16 +29,19 @@ export function T({ v = 'body', color, style, ...p }: TextProps & { v?: Variant;
     mono: { fontFamily: F.mono, fontSize: 14, lineHeight: 19, color: c.text, fontVariant: ['tabular-nums'] },
     num: { fontFamily: F.serif, fontSize: 30, lineHeight: 34, color: c.text, fontVariant: ['tabular-nums'] },
   };
-  return <Text {...p} style={[base[v], color ? { color } : null, style]} />;
+  // big system text sizes scale the words but never past 1.4x, so rows and cards do not break
+  return <Text maxFontSizeMultiplier={1.4} {...p} style={[base[v], color ? { color } : null, style]} />;
 }
 
 // ------------------------------------------------------------------ layout
+export const MAX_CONTENT = 720;
 export function Screen({ children, scroll = true, style, bottomPad = 120, padTop = true }: {
   children: React.ReactNode; scroll?: boolean; style?: StyleProp<ViewStyle>; bottomPad?: number; padTop?: boolean;
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const inner = { paddingTop: padTop ? insets.top + space.sm : 0, paddingHorizontal: space.lg };
+  // on tablets and wide windows the content stays a readable column in the middle instead of stretching edge to edge
+  const inner = { paddingTop: padTop ? insets.top + space.sm : 0, paddingHorizontal: space.lg, width: '100%' as const, maxWidth: MAX_CONTENT, alignSelf: 'center' as const };
   if (!scroll) return <View style={[{ flex: 1, backgroundColor: c.bg }, inner, style]}>{children}</View>;
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[inner, { paddingBottom: bottomPad, gap: space.xl }, style]} showsVerticalScrollIndicator={false}>
@@ -112,7 +115,7 @@ export function Item({ title, sub, leading, trailing, onPress, titleColor, chevr
   );
   if (!onPress) return body;
   return (
-    <Pressable disabled={loading} onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : 'transparent' })}>
+    <Pressable disabled={loading} accessibilityRole="button" accessibilityLabel={[title, sub].filter(Boolean).join('. ')} onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : 'transparent' })}>
       {body}
     </Pressable>
   );

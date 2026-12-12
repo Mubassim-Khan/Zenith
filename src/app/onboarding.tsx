@@ -14,6 +14,7 @@ import { setSettings } from '@/store/settings';
 import { F, radius, space, useTheme } from '@/theme';
 
 type PermKey = 'location' | 'camera' | 'motion' | 'notifications';
+type PermState = 'idle' | 'ok' | 'no';
 
 /** Minimal line illustrations, one per slide. */
 function Art({ kind, size }: { kind: number; size: number }) {
@@ -72,7 +73,7 @@ export default function Onboarding() {
   const insets = useSafeAreaInsets();
   const ref = useRef<any>(null);
   const [page, setPage] = useState(0);
-  const [perm, setPerm] = useState<Record<PermKey, boolean>>({ location: false, camera: false, motion: false, notifications: false });
+  const [perm, setPerm] = useState<Record<PermKey, PermState>>({ location: 'idle', camera: 'idle', motion: 'idle', notifications: 'idle' });
   const last = page === SLIDES.length - 1;
   const go = (p: number) => { ref.current?.scrollTo({ x: p * width, animated: true }); setPage(p); };
   const finish = () => { setSettings({ onboarded: true }); router.replace('/(tabs)'); };
@@ -85,14 +86,14 @@ export default function Onboarding() {
       if (k === 'camera') ok = (await Camera.requestCameraPermissionsAsync()).granted;
       if (k === 'motion') ok = (await DeviceMotion.requestPermissionsAsync()).granted;
       if (k === 'notifications') ok = Platform.OS === 'web' ? false : (await Notifications.requestPermissionsAsync()).granted;
-      setPerm((p) => ({ ...p, [k]: ok }));
-    } catch { /* stays unchecked */ }
+      setPerm((p) => ({ ...p, [k]: ok ? 'ok' : 'no' }));
+    } catch { setPerm((p) => ({ ...p, [k]: 'no' })); }
   };
-  const PERMS: { k: PermKey; icon: React.ComponentProps<typeof Ionicons>['name']; title: string; why: string }[] = [
-    { k: 'location', icon: 'location-outline', title: 'Location', why: 'To work out your sky' },
-    { k: 'camera', icon: 'scan-outline', title: 'Camera', why: 'For the sky guide overlay' },
-    { k: 'motion', icon: 'compass-outline', title: 'Motion & compass', why: 'To know where you’re pointing' },
-    { k: 'notifications', icon: 'notifications-outline', title: 'Notifications', why: 'Reminders before events' },
+  const PERMS: { k: PermKey; icon: React.ComponentProps<typeof Ionicons>['name']; title: string; why: string; without: string }[] = [
+    { k: 'location', icon: 'location-outline', title: 'Location', why: 'Works out which satellites and planets are above you', without: 'Without it: type your coordinates in Settings → Location.' },
+    { k: 'camera', icon: 'scan-outline', title: 'Camera', why: 'Draws the sky guide over what you see', without: 'Without it: the Look button is off; the Sky tab still works.' },
+    { k: 'motion', icon: 'compass-outline', title: 'Motion & compass', why: 'Knows which way you are pointing the phone', without: 'Without it: you drag the sky with a finger instead.' },
+    { k: 'notifications', icon: 'notifications-outline', title: 'Notifications', why: 'A heads-up before a pass, and a note at dusk', without: 'Without it: nothing is sent; you check the app yourself.' },
   ];
 
   return (
@@ -112,10 +113,10 @@ export default function Onboarding() {
             {i === SLIDES.length - 1 ? (
               <View style={{ marginTop: space.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong, borderRadius: radius.md, overflow: 'hidden' }}>
                 {PERMS.map((p, j) => (
-                  <Pressable key={p.k} onPress={() => ask(p.k)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderTopWidth: j ? StyleSheet.hairlineWidth : 0, borderTopColor: c.line, backgroundColor: c.surface }}>
-                    <Ionicons name={p.icon} size={20} color={perm[p.k] ? c.good : c.text} />
-                    <View style={{ flex: 1 }}><T v="heading" style={{ fontSize: 15 }}>{p.title}</T><T v="small">{p.why}</T></View>
-                    {perm[p.k] ? <Ionicons name="checkmark" size={18} color={c.good} /> : <T v="label" color={c.accent}>Allow</T>}
+                  <Pressable key={p.k} accessibilityRole="button" accessibilityLabel={`${p.title}: ${p.why}`} onPress={() => ask(p.k)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderTopWidth: j ? StyleSheet.hairlineWidth : 0, borderTopColor: c.line, backgroundColor: c.surface }}>
+                    <Ionicons name={p.icon} size={20} color={perm[p.k] === 'ok' ? c.good : perm[p.k] === 'no' ? c.warn : c.text} />
+                    <View style={{ flex: 1 }}><T v="heading" style={{ fontSize: 15 }}>{p.title}</T><T v="small" color={perm[p.k] === 'no' ? c.warn : undefined}>{perm[p.k] === 'no' ? p.without : p.why}</T></View>
+                    {perm[p.k] === 'ok' ? <Ionicons name="checkmark" size={18} color={c.good} /> : <T v="label" color={c.accent}>{perm[p.k] === 'no' ? 'Retry' : 'Allow'}</T>}
                   </Pressable>
                 ))}
               </View>

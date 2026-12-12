@@ -195,6 +195,8 @@ export default function Sky() {
 
   return (
     <View style={[styles.fill, { backgroundColor: c.skyTop }]}>
+      {/* the chart is a drawing, so a screen reader gets its summary instead */}
+      <View accessible accessibilityLabel={`Interactive sky chart. ${objects.length} satellites and aircraft above the horizon. The Sun is ${Math.abs(Math.round(sunAlt))} degrees ${sunAlt >= 0 ? 'above' : 'below'} the horizon. Drag to look around, pinch to zoom.`} style={{ position: 'absolute', width: 1, height: 1 }} />
       <GestureDetector gesture={gesture}>
         <View style={{ width, height: H }}>
           <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving} />

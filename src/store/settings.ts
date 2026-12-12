@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { GroupId } from '@/lib/tle';
 import type { Units } from '@/lib/format';
+import type { Sighting } from '@/lib/skylog';
 
 export type SkyOptions = {
   atmosphere: boolean; // daylight sky glow; off = pure black space even at noon, so stars show all day
@@ -53,6 +54,14 @@ export type Settings = {
   exploreMode: 'map' | 'earth';
   /** Earth tab: the top panel (filters, layers, search) is open; folded it is one slim row */
   topPanel: boolean;
+  /** a sunset notification on each of the next evenings: what tonight's sky has to offer */
+  digest: boolean;
+  /** the "get a nudge at dusk" card on Tonight was dismissed */
+  digestDismissed: boolean;
+  /** the look of the "Go out" screen: red (keeps night vision), the dark theme, or whatever the app is using */
+  observeTheme: 'red' | 'night' | 'app';
+  /** things you went out and saw (the sky log) */
+  log: Sighting[];
 };
 
 export const DEFAULTS: Settings = {
@@ -83,6 +92,10 @@ export const DEFAULTS: Settings = {
   earthCard: true,
   exploreMode: 'earth',
   topPanel: true,
+  digest: false,
+  digestDismissed: false,
+  observeTheme: 'red',
+  log: [],
 };
 
 const KEY = 'zenith:settings:v1';

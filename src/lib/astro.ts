@@ -64,6 +64,12 @@ export const MILKY_WAY = SKY.mw.map((level) => level.map((ring) => ring.map(([ra
 // ------------------------------------------------------------------ coordinates
 export const toObs = (o: Observer) => new A.Observer(o.lat, o.lon, o.altM);
 
+/** Altitude / azimuth (degrees) of a fixed point on the sky, given its J2000 right ascension (hours) and declination (degrees). */
+export function pointAltAz(raH: number, decDeg: number, date: Date, o: Observer) {
+  const h = A.Horizon(date, toObs(o), raH, decDeg, 'normal');
+  return { alt: h.altitude, az: h.azimuth };
+}
+
 /** Local sidereal time in degrees. */
 export const lstDeg = (date: Date, lon: number) => wrap360(A.SiderealTime(date) * 15 + lon);
 

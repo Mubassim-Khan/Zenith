@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import { openAR, openObject } from '@/components/kit';
+import { SeenButton } from '@/components/SkyLog';
 import { SatFacts } from '@/components/SatFacts';
 import { SkyChart } from '@/components/SkyChart';
 import { BackBar, Button, Empty, Item, Row, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
@@ -75,6 +76,7 @@ export default function PassDetail() {
         </Section>
         <StatGrid items={[{ label: 'Duration', value: fmtDuration((p.setT - p.riseT) / 1000) }, { label: 'Travels', value: `${cardinal(p.riseAz)} → ${cardinal(p.setAz)}` }]} />
 
+        {p.riseT <= t.now ? <SeenButton id={p.id} name={p.name} /> : null}
         <Button title="Guide me with the camera" icon="camera" onPress={() => openAR(`sat-${p.norad}`)} />
         <Button title={reminderId ? 'Reminder set · tap to cancel' : `Remind me ${s.reminderMinutes} min before`} icon={reminderId ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} />
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
