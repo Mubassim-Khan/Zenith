@@ -23,7 +23,7 @@ const check = (n: string, ok: boolean, got?: unknown) => { console.log(`${ok ? '
   const R = Math.PI / 180;
 
   // ---- crossings, checked against the Moon and the station worked out separately for an observer standing on the spot
-  const L = fs.readFileSync('python/stations.tle', 'utf8').split(/\r?\n/), i = L.findIndex((x) => x.startsWith('1 25544'));
+  const L = fs.readFileSync('__tests__/fixtures/orbits.txt', 'utf8').split(/\r?\n/), i = L.findIndex((x) => x.startsWith('1 25544'));
   const iss = { norad: 25544, name: 'ISS', group: 'stations', rec: satjs.twoline2satrec(L[i], L[i + 1]) };
   const start = (iss.rec.jdsatepoch - 2440587.5) * 86400e3, home = { lat: 31.5, lon: 74.3, altM: 200 };
   const t0 = Date.now(), list = findTransits(iss, home, start, 90), took = Date.now() - t0;
