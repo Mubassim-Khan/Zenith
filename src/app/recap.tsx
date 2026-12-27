@@ -43,8 +43,8 @@ export default function RecapScreen() {
               { label: 'Longest run', value: String(r.run), unit: r.run === 1 ? 'night' : 'nights' },
             ]} />
             {r.best ? <Section label="Best sighting"><Item icon="star-outline" iconColor={c.accent} title={sightingName(r.best)} sub={`${fmtDay(r.best.t)}, ${fmtClock(r.best.t, s.hour12)}`} onPress={() => openShare({ id: r.best!.id })} /></Section> : null}
-            {r.fresh.length ? <T v="body">New in your passport: {r.fresh.join(', ')}.</T> : null}
-            {r.top ? <T v="body">You saw {r.top.name} most: {r.top.n} times.</T> : null}
+            {r.fresh.length ? <T v="body">Your passport gained {r.fresh.join(', ')}.</T> : null}
+            {r.top ? <T v="body">You saw {r.top.name} most, {r.top.n} times.</T> : null}
             {r.lost ? <T v="small">{r.lost === 1 ? 'One night was' : `${r.lost} nights were`} lost to cloud or storms. Those don’t count against you.</T> : null}
             <Button title="Share this month" icon="share-outline" onPress={() => openShare({ month: m })} />
           </>

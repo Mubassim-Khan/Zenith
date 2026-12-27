@@ -13,8 +13,8 @@ export type BodyId = 'sun' | 'moon' | 'mercury' | 'venus' | 'mars' | 'jupiter' |
 export const BODIES: { id: BodyId; name: string; body: A.Body; color: string; blurb: string; nakedEye: boolean }[] = [
   { id: 'sun', name: 'Sun', body: A.Body.Sun, color: '#F2C14E', blurb: 'Our star. Never look at it directly.', nakedEye: true },
   { id: 'moon', name: 'Moon', body: A.Body.Moon, color: '#E8E4DA', blurb: 'Earth’s only natural satellite, 384,400 km away.', nakedEye: true },
-  { id: 'mercury', name: 'Mercury', body: A.Body.Mercury, color: '#B8A99A', blurb: 'Elusive: only seen low in twilight, never far from the Sun.', nakedEye: true },
-  { id: 'venus', name: 'Venus', body: A.Body.Venus, color: '#F3E3B5', blurb: 'The brightest planet: the “evening” or “morning star”.', nakedEye: true },
+  { id: 'mercury', name: 'Mercury', body: A.Body.Mercury, color: '#B8A99A', blurb: 'Elusive. Only seen low in twilight, never far from the Sun.', nakedEye: true },
+  { id: 'venus', name: 'Venus', body: A.Body.Venus, color: '#F3E3B5', blurb: 'The brightest planet, the “evening” or “morning star”.', nakedEye: true },
   { id: 'mars', name: 'Mars', body: A.Body.Mars, color: '#E07A5F', blurb: 'The red planet. Brightest around opposition every ~26 months.', nakedEye: true },
   { id: 'jupiter', name: 'Jupiter', body: A.Body.Jupiter, color: '#E9C9A0', blurb: 'Gas giant; binoculars show its four big moons.', nakedEye: true },
   { id: 'saturn', name: 'Saturn', body: A.Body.Saturn, color: '#E6D29A', blurb: 'Ringed planet; a small telescope shows the rings.', nakedEye: true },
@@ -381,7 +381,7 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
   let q = A.SearchMoonQuarter(from);
   while (q.time.date <= end) {
     push({ id: `moon-${q.time.date.getTime()}`, kind: 'moon', title: QUARTERS[q.quarter], date: q.time.date, bodies: ['moon'],
-      detail: q.quarter === 0 ? 'Darkest skies of the month: best for faint stars and the Milky Way.' : q.quarter === 2 ? 'The Moon is up all night and washes out faint objects.' : q.quarter === 1 ? 'Half-lit Moon in the evening; great for viewing craters along the terminator.' : 'Half-lit Moon rising after midnight; evenings stay dark.' });
+      detail: q.quarter === 0 ? 'Darkest skies of the month, best for faint stars and the Milky Way.' : q.quarter === 2 ? 'The Moon is up all night and washes out faint objects.' : q.quarter === 1 ? 'Half-lit Moon in the evening; great for viewing craters along the terminator.' : 'Half-lit Moon rising after midnight; evenings stay dark.' });
     q = A.NextMoonQuarter(q);
   }
 
@@ -390,12 +390,12 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
     if (['mars', 'jupiter', 'saturn', 'uranus', 'neptune'].includes(p.id)) {
       const t = A.SearchRelativeLongitude(p.body, 180, from).date;
       push({ id: `opp-${p.id}-${t.getTime()}`, kind: 'opposition', title: `${p.name} at opposition`, date: t, bodies: [p.id],
-        detail: `${p.name} is opposite the Sun: closest, brightest and visible all night.` });
+        detail: `${p.name} is opposite the Sun, so it is closest, brightest and visible all night.` });
     } else {
       let e = A.SearchMaxElongation(p.body, from);
       for (let i = 0; i < 4 && e.time.date <= end; i++) {
         push({ id: `elong-${p.id}-${e.time.date.getTime()}`, kind: 'elongation', title: `${p.name} at greatest ${e.visibility} elongation`, date: e.time.date, bodies: [p.id],
-          detail: `${Math.round(e.elongation)}° from the Sun: the best ${e.visibility === 'evening' ? 'evening (after sunset, in the west)' : 'morning (before sunrise, in the east)'} view.` });
+          detail: `${Math.round(e.elongation)}° from the Sun, the best ${e.visibility === 'evening' ? 'evening (after sunset, in the west)' : 'morning (before sunrise, in the east)'} view.` });
         e = A.SearchMaxElongation(p.body, new Date(e.time.date.getTime() + 10 * 86400e3));
       }
     }
@@ -435,7 +435,7 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
     const le = A.SearchLunarEclipse(from);
     const mAlt = bodyAlt(A.Body.Moon, le.peak.date, obs);
     push({ id: `le-${le.peak.date.getTime()}`, kind: 'eclipse', title: `${cap(le.kind)} lunar eclipse`, date: le.peak.date, bodies: ['moon'],
-      detail: mAlt > 0 ? `Visible from your location: the Moon is ${Math.round(mAlt)}° up at mid-eclipse.` : 'The Moon is below your horizon at mid-eclipse: not visible from here.', visibleHere: mAlt > 0 });
+      detail: mAlt > 0 ? `Visible from your location. The Moon is ${Math.round(mAlt)}° up at mid-eclipse.` : 'The Moon is below your horizon at mid-eclipse, so it is not visible from here.', visibleHere: mAlt > 0 });
   } catch { /* none */ }
   try {
     const se = A.SearchLocalSolarEclipse(from, obs);
@@ -452,7 +452,7 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
       [s.jun_solstice, north ? 'Summer solstice' : 'Winter solstice'],
       [s.sep_equinox, north ? 'Autumn equinox' : 'Spring equinox'],
       [s.dec_solstice, north ? 'Winter solstice' : 'Summer solstice'],
-    ] as const).forEach(([t, name]) => push({ id: `season-${t.date.getTime()}`, kind: 'season', title: name, date: t.date, bodies: ['sun'], detail: name.includes('olstice') ? (name.startsWith('Summer') ? 'Longest day of the year.' : 'Longest night of the year: maximum dark-sky time.') : 'Day and night are about equal.' }));
+    ] as const).forEach(([t, name]) => push({ id: `season-${t.date.getTime()}`, kind: 'season', title: name, date: t.date, bodies: ['sun'], detail: name.includes('olstice') ? (name.startsWith('Summer') ? 'Longest day of the year.' : 'Longest night of the year, with the most dark-sky time.') : 'Day and night are about equal.' }));
   }
 
   // meteor showers
@@ -461,7 +461,7 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
       const peak = new Date(y, s.m, s.d, 2, 0, 0);
       const illum = A.Illumination(A.Body.Moon, peak).phase_fraction;
       const maxAlt = 90 - Math.abs(o.lat - s.dec);
-      const verdict = maxAlt < 10 ? 'Radiant stays too low from your latitude.' : illum > 0.6 ? `A bright Moon (${Math.round(illum * 100)}% lit) will hide fainter meteors.` : illum > 0.3 ? `Moon ${Math.round(illum * 100)}% lit: decent conditions after moonset.` : `Dark skies (Moon ${Math.round(illum * 100)}% lit): an excellent year for it.`;
+      const verdict = maxAlt < 10 ? 'Radiant stays too low from your latitude.' : illum > 0.6 ? `A bright Moon (${Math.round(illum * 100)}% lit) will hide fainter meteors.` : illum > 0.3 ? `Moon ${Math.round(illum * 100)}% lit, decent conditions after moonset.` : `Dark skies (Moon ${Math.round(illum * 100)}% lit), an excellent year for it.`;
       push({ id: `met-${s.name}-${y}`, kind: 'meteor', title: `${s.name} meteor shower`, date: peak, bodies: [],
         detail: `Up to ~${s.zhr} meteors/hour under ideal skies. ${verdict} Best after midnight.`, visibleHere: maxAlt >= 10 && illum <= 0.6 });
     }

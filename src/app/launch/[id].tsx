@@ -36,7 +36,7 @@ export default function LaunchDetail() {
     if (set) { await cancelReminder(set); const r = { ...s.reminders }; delete r[key]; setSettings({ reminders: r }); return; }
     const nid = await scheduleAt(`${l.rocket} launches soon`, `${l.mission || l.place}. ${may && g ? g.text : 'Watch it live online.'}`, new Date(l.t), 20);
     if (nid) setSettings({ reminders: { ...s.reminders, [key]: nid } });
-    else setMsg(remindersSupported ? 'Could not schedule: allow notifications (and the launch must be more than 20 minutes away).' : 'Reminders need the iOS or Android app.');
+    else setMsg(remindersSupported ? 'Could not schedule this. Allow notifications first, and pick a launch more than 20 minutes away.' : 'Reminders need the iOS or Android app.');
   };
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -63,7 +63,7 @@ export default function LaunchDetail() {
         {may && l.t < now && now - l.t < 3 * 3600e3 ? <SeenButton id={`event-launch-${l.id}`} name={`${l.rocket} launch`} spot={g ? { az: g.dir, alt: 10 } : null} /> : null}
         {l.known === 'minute' ? <Button title={set ? 'Reminder set · tap to cancel' : 'Remind me 20 minutes before'} icon={set ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} /> : null}
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
-        <T v="small">Source: The Space Devs. Launch times often slip, so check again on the day.</T>
+        <T v="small">Launch data from The Space Devs. Launch times often slip, so check again on the day.</T>
       </Screen>
     </View>
   );

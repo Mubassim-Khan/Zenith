@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Camera } from 'expo-camera';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
@@ -60,7 +60,7 @@ function Art({ kind, size }: { kind: number; size: number }) {
 }
 
 const SLIDES = [
-  { eyebrow: 'Welcome', title: 'Everything above you, explained.', body: 'Satellites, the space station, aircraft, planets and stars: what they are, where they are, and when you can see them from exactly where you stand.' },
+  { eyebrow: 'Welcome', title: 'Everything above you, explained.', body: 'Satellites, the space station, aircraft, planets and stars. See what they are, where they are, and when you can see them from exactly where you stand.' },
   { eyebrow: 'The sky', title: 'A planetarium in your pocket.', body: 'Drag around a realistic sky with 5,000 stars, constellations, the Milky Way, the Moon and planets. Scrub through time to see tonight before it happens.' },
   { eyebrow: 'Look', title: 'Point your phone, find it.', body: 'The camera guide overlays the sky on what you see, with an arrow to turn toward, which way it travels, and a countdown until it’s clearly visible.' },
   { eyebrow: 'The almanac', title: 'Know when, not just what.', body: 'The next good night for each planet, the best month for every constellation, satellite passes, meteor showers, eclipses and conjunctions, all for your location.' },
@@ -90,10 +90,10 @@ export default function Onboarding() {
     } catch { setPerm((p) => ({ ...p, [k]: 'no' })); }
   };
   const PERMS: { k: PermKey; icon: React.ComponentProps<typeof Ionicons>['name']; title: string; why: string; without: string }[] = [
-    { k: 'location', icon: 'location-outline', title: 'Location', why: 'Works out which satellites and planets are above you', without: 'Without it: type your coordinates in Settings → Location.' },
-    { k: 'camera', icon: 'scan-outline', title: 'Camera', why: 'Draws the sky guide over what you see', without: 'Without it: the Look button is off; the Sky tab still works.' },
-    { k: 'motion', icon: 'compass-outline', title: 'Motion & compass', why: 'Knows which way you are pointing the phone', without: 'Without it: you drag the sky with a finger instead.' },
-    { k: 'notifications', icon: 'notifications-outline', title: 'Notifications', why: 'A heads-up before a pass, and a note at dusk', without: 'Without it: nothing is sent; you check the app yourself.' },
+    { k: 'location', icon: 'location-outline', title: 'Location', why: 'Works out which satellites and planets are above you', without: 'Without it, type your coordinates in Settings → Location.' },
+    { k: 'camera', icon: 'scan-outline', title: 'Camera', why: 'Draws the sky guide over what you see', without: 'Without it, the Look button is off; the Sky tab still works.' },
+    { k: 'motion', icon: 'compass-outline', title: 'Motion & compass', why: 'Knows which way you are pointing the phone', without: 'Without it, you drag the sky with a finger instead.' },
+    { k: 'notifications', icon: 'notifications-outline', title: 'Notifications', why: 'A heads-up before a pass, and a note at dusk', without: 'Without it, nothing is sent and you check the app yourself.' },
   ];
 
   return (
@@ -113,7 +113,7 @@ export default function Onboarding() {
             {i === SLIDES.length - 1 ? (
               <View style={{ marginTop: space.xl, borderWidth: StyleSheet.hairlineWidth, borderColor: c.lineStrong, borderRadius: radius.md, overflow: 'hidden' }}>
                 {PERMS.map((p, j) => (
-                  <Pressable key={p.k} accessibilityRole="button" accessibilityLabel={`${p.title}: ${p.why}`} onPress={() => ask(p.k)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderTopWidth: j ? StyleSheet.hairlineWidth : 0, borderTopColor: c.line, backgroundColor: c.surface }}>
+                  <Pressable key={p.k} accessibilityRole="button" accessibilityLabel={`${p.title}. ${p.why}`} onPress={() => ask(p.k)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderTopWidth: j ? StyleSheet.hairlineWidth : 0, borderTopColor: c.line, backgroundColor: c.surface }}>
                     <Ionicons name={p.icon} size={20} color={perm[p.k] === 'ok' ? c.good : perm[p.k] === 'no' ? c.warn : c.text} />
                     <View style={{ flex: 1 }}><T v="heading" style={{ fontSize: 15 }}>{p.title}</T><T v="small" color={perm[p.k] === 'no' ? c.warn : undefined}>{perm[p.k] === 'no' ? p.without : p.why}</T></View>
                     {perm[p.k] === 'ok' ? <Ionicons name="checkmark" size={18} color={c.good} /> : <T v="label" color={c.accent}>{perm[p.k] === 'no' ? 'Retry' : 'Allow'}</T>}

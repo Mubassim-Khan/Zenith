@@ -208,7 +208,7 @@ export async function fetchPlanes(o: Observer, radiusNm: number): Promise<PlaneF
         if (!Array.isArray(planes)) throw new Error('unexpected response');
         return { planes: planes as RawPlane[], fetchedAt: Date.now(), source: src.name };
       } catch (e: any) {
-        errors.push(`${src.name}: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
+        errors.push(`${src.name} ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
       }
     }
     return null;
@@ -216,7 +216,7 @@ export async function fetchPlanes(o: Observer, radiusNm: number): Promise<PlaneF
   // browsers can't read OpenSky (its CORS header only allows its own site); native apps can
   const opensky = web && !proxy ? Promise.resolve(null) : fetchOpenSky(o, radiusNm).catch((e: any) => {
     osBlockedUntil = Math.max(osBlockedUntil, Date.now() + 60_000); // a failing source is not retried on every 10 s poll
-    errors.push(`OpenSky: ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
+    errors.push(`OpenSky ${e?.name === 'AbortError' ? 'timed out' : e?.message ?? 'failed'}`);
     return null;
   });
   const feeds = (await Promise.all([community, opensky])).filter((f): f is PlaneFeed => !!f);

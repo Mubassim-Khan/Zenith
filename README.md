@@ -143,6 +143,8 @@ npx expo start          # scan the QR code with a development build, or press w 
 
 Every push to `main` is type-checked, linted and tested; only if that passes does it build an APK on GitHub Actions ([`android-apk.yml`](.github/workflows/android-apk.yml)) and publishes it as a release (`v1.0.<run>`). No Expo account or build queue is needed. By default only 64-bit ARM is built (practically every phone from the last eight years); run the workflow manually for other ABIs.
 
+Code and resources that nothing uses are left out (R8). That can break an app in ways only the real app shows, so try such changes first on a branch named `try/<anything>`: [`try-build.yml`](.github/workflows/try-build.yml) builds the same APK, walks through its screens on an emulator and publishes nothing.
+
 The installed app **checks for a new release every time it opens** and when you come back to it. *Download & install* shows progress and then hands the APK to Android's installer; *Remind me later* waits 24 hours; *Skip this version* waits for the next one. **Settings → Data → Check for updates** always checks.
 
 ### Signing releases (stops the Play Protect scan prompts)

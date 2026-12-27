@@ -27,7 +27,7 @@ export function PickCard() {
       <Card>
         <T v="label">Tonight’s one thing</T>
         <T v="serif" style={{ marginTop: space.sm }}>{NO_PICK[plan.reason ?? 'quiet']}</T>
-        <T v="body" style={{ marginTop: 4 }}>{next || (plan.reason === 'quiet' ? 'Nothing stands out: a good night for just looking up.' : 'No clear night in the forecast yet.')}</T>
+        <T v="body" style={{ marginTop: 4 }}>{next || (plan.reason === 'quiet' ? 'Nothing stands out, so it is a good night for just looking up.' : 'No clear night in the forecast yet.')}</T>
       </Card>
     );
   }

@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
@@ -56,9 +56,9 @@ export default function PassDetail() {
   const visSecs = p.visFrom != null && p.visTo != null ? (p.visTo - p.visFrom) / 1000 : 0;
   const verdictText = p.visibility === 'visible'
     ? visSecs < 30
-      ? `Only briefly visible around ${fmtClock(p.visFrom!, s.hour12, true)}: for most of this pass it is in Earth’s shadow or too low.`
-      : `${blocked ? 'In sunlight against a dark sky' : 'Visible'} ${fmtClock(p.visFrom!, s.hour12, true)}–${fmtClock(p.visTo!, s.hour12, true)} (${fmtDuration(visSecs)})${blocked ? ', but the weather is against you.' : ': sunlit against a dark sky.'}`
-    : p.visibility === 'daylight' ? 'This pass is in daylight: it’s up there, but the bright sky hides it.'
+      ? `Only briefly visible around ${fmtClock(p.visFrom!, s.hour12, true)}. For most of this pass it is in Earth’s shadow or too low.`
+      : `${blocked ? 'In sunlight against a dark sky' : 'Visible'} ${fmtClock(p.visFrom!, s.hour12, true)}–${fmtClock(p.visTo!, s.hour12, true)} (${fmtDuration(visSecs)})${blocked ? ', but the weather is against you.' : ', sunlit against a dark sky.'}`
+    : p.visibility === 'daylight' ? 'This pass is in daylight. It’s up there, but the bright sky hides it.'
       : 'It passes after dark but inside Earth’s shadow, so it can’t reflect any sunlight.';
 
   const toggle = async () => {
@@ -66,7 +66,7 @@ export default function PassDetail() {
     if (reminderId) { await cancelReminder(reminderId); const n = { ...s.reminders }; delete n[p.id]; setSettings({ reminders: n }); return; }
     const nid = await scheduleReminder(p, s.reminderMinutes);
     if (nid) setSettings({ reminders: { ...s.reminders, [p.id]: nid } });
-    else setMsg(remindersSupported ? 'Couldn’t schedule: allow notifications, and the pass must be a few minutes away.' : 'Reminders need the iOS or Android app.');
+    else setMsg(remindersSupported ? 'Couldn’t schedule this. Allow notifications first; the pass also has to be a few minutes away.' : 'Reminders need the iOS or Android app.');
   };
 
   return (

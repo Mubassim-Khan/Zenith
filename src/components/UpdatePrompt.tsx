@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { File } from 'expo-file-system';

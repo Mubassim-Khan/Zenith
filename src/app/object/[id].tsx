@@ -6,7 +6,7 @@ import { CrewSection } from '@/components/CrewSection';
 import { PlaneGlyph } from '@/components/PlaneGlyph';
 import { SkyChart } from '@/components/SkyChart';
 import { BackBar, Button, Empty, Item, Row, Screen, Section, Skeleton, StatGrid, T, Tag, tap, type IconName } from '@/components/ui';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useConditions } from '@/hooks/conditions';
 import { outlookAt } from '@/lib/weather';
 import { useLive } from '@/hooks/live';
@@ -58,7 +58,7 @@ export default function ObjectDetail() {
           {ev ? <Button title="Guide me to where it appears" icon="camera" onPress={() => openAR(id)} /> : <Empty icon="planet-outline" title="Nothing to show" body="Try again when it is above your horizon." />}
           {def && type ? (
             <>
-              <Button title={watched ? 'Watching: alerts on for every pass' : 'Alert me before every pass'} icon={watched ? 'notifications' : 'notifications-outline'} kind={watched ? 'accent' : 'secondary'} onPress={toggleWatch} />
+              <Button title={watched ? 'Watching, with alerts for every pass' : 'Alert me before every pass'} icon={watched ? 'notifications' : 'notifications-outline'} kind={watched ? 'accent' : 'secondary'} onPress={toggleWatch} />
               <CrewSection norad={def.norad} />
               <SatFacts def={def} purpose={type.purpose} watched={watched} />
             </>

@@ -15,7 +15,7 @@ const FAMILIES: { name: string; blurb: string; ids: string[] }[] = [
   { name: 'Perseus family', blurb: 'The figures of the Perseus and Andromeda myth and their neighbours.', ids: ['Cas', 'Cep', 'And', 'Per', 'Peg', 'Cet', 'Aur', 'Lac', 'Tri'] },
   { name: 'Hercules family', blurb: 'The largest family, from Hercules and the Swan down to the Southern Cross.', ids: ['Her', 'Sge', 'Aql', 'Lyr', 'Cyg', 'Vul', 'Hya', 'Sex', 'Crt', 'Crv', 'Oph', 'Ser', 'Sct', 'Cen', 'Lup', 'CrA', 'Ara', 'TrA', 'Cru'] },
   { name: 'Orion family', blurb: 'The Hunter and his dogs, the hare and the unicorn.', ids: ['Ori', 'CMa', 'CMi', 'Lep', 'Mon'] },
-  { name: 'Heavenly Waters', blurb: 'Watery figures: rivers, fish, dolphins and the ship Argo.', ids: ['Del', 'Equ', 'Eri', 'PsA', 'Car', 'Pup', 'Vel', 'Pyx', 'Col'] },
+  { name: 'Heavenly Waters', blurb: 'Watery figures such as rivers, fish, dolphins and the ship Argo.', ids: ['Del', 'Equ', 'Eri', 'PsA', 'Car', 'Pup', 'Vel', 'Pyx', 'Col'] },
   { name: 'Bayer family', blurb: 'Far-southern constellations named by Johann Bayer in 1603, mostly exotic animals.', ids: ['Hyi', 'Dor', 'Vol', 'Aps', 'Pav', 'Gru', 'Phe', 'Tuc', 'Ind', 'Cha', 'Mus'] },
   { name: 'La Caille family', blurb: 'Southern constellations named by Lacaille in the 1750s after scientific instruments.', ids: ['Nor', 'Cir', 'Tel', 'Mic', 'Scl', 'For', 'Cae', 'Hor', 'Oct', 'Men', 'Ret', 'Pic', 'Ant'] },
 ];

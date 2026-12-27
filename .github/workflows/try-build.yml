@@ -1,0 +1,84 @@
+name: Try build
+
+# Builds the APK the way a release is built, opens it on an emulator and walks through its screens. Publishes nothing.
+# For changes that only show in the real Android app: push them to a branch named try/<anything>.
+on:
+  push:
+    branches: ['try/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # the same walk with and without R8: what fails only with it is R8's doing
+    strategy:
+      fail-fast: false
+      matrix:
+        minify: ['true', 'false']
+    env:
+      BUILD_NUMBER: '99999' # so that it does not offer itself the published version as an update
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+        env:
+          CI: '1'
+      # arm64 is what people install (its size is what counts); x86_64 is the same app for the emulator
+      - name: Build both APKs
+        working-directory: android
+        run: |
+          mkdir -p ../dist
+          for abi in ${{ matrix.minify == 'true' && 'arm64-v8a x86_64' || 'x86_64' }}; do
+            ./gradlew assembleRelease -PreactNativeArchitectures="$abi" \
+              -Pandroid.enableMinifyInReleaseBuilds=${{ matrix.minify }} -Pandroid.enableShrinkResourcesInReleaseBuilds=${{ matrix.minify }} \
+              --parallel --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "../dist/try-$abi.apk"
+          done
+          [ ${{ matrix.minify }} = false ] || echo "::notice::size of the app people install: $(stat -c %s ../dist/try-arm64-v8a.apk) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: try-apk-r8-${{ matrix.minify }}
+          path: dist/*.apk
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          script: bash .github/try-app.sh dist/try-x86_64.apk
+      # small copies in the run's notes, which can be read without signing in (GitHub takes ten short notes a step)
+      - if: always()
+        run: pip install -q pillow --break-system-packages
+      - name: Show some screens 1
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 01-tonight 02-sky
+      - name: Show some screens 2
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 80-globe 81-street
+      - name: Show some screens 3
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 90-night-bar 12-ar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: try-screens-r8-${{ matrix.minify }}
+          path: shots

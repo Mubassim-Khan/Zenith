@@ -38,7 +38,7 @@ const check = (n: string, ok: boolean, got?: unknown) => { console.log(`${ok ? '
   let days = planDays(o, clear, [iss, pass(49044, 'ISS (NAUKA)', at(26, 19, 42)), pass(1, 'SL-16 R/B', at(26, 20, 5)), pass(2, 'SL-8 R/B', at(26, 21))], noon, 5);
   const one = briefing(days[0], { hour12: true, full: false, next: null, aboard: 7, now: noon });
   check('a high evening ISS pass is the pick', /^ISS at 7:42.pm, look west$/i.test(one.title), one.title);
-  check('... and says how high, who is aboard, and what else is on', /Climbs to 60°/.test(one.body) && /7 people/.test(one.body) && /Also tonight: .*2 more satellite passes/.test(one.body), one.body);
+  check('... and says how high, who is aboard, and what else is on', /Climbs to 60°/.test(one.body) && /7 people/.test(one.body) && /You can also see .*2 more satellite passes/.test(one.body), one.body);
   check('a docked module is not a second ISS', !/NAUKA/.test(JSON.stringify(days[0].plan)) && days[0].plan.passes === 2);
   const full = briefing(days[0], { hour12: false, full: true, next: null, now: noon });
   check('the full list names more, one per line', full.title === 'ISS at 19:42, look west' && full.body.split('\n').length >= 4 && /lit/.test(full.body), full.body);
@@ -50,7 +50,7 @@ const check = (n: string, ok: boolean, got?: unknown) => { console.log(`${ok ? '
   const cloudy = sky((t) => (t < at(28, 12) ? 100 : 5));
   days = planDays(o, cloudy, [iss], noon, 4);
   const no = briefing(days[0], { hour12: true, full: false, next: nextGood(days, days[0].plan.from), now: noon });
-  check('a clouded-out night says so and names the next good one', no.title === 'Cloudy tonight' && /Next good chance: Monday/.test(no.body), no);
+  check('a clouded-out night says so and names the next good one', no.title === 'Cloudy tonight' && /The next good chance is Monday/.test(no.body), no);
   check('a night without a forecast is never promised', nextGood(planDays(o, sky(() => 100), [], noon, 5), noon) === null);
   const storm = planDays(o, sky(() => 60, (t) => (t >= at(26, 16) && t < at(27, 8) ? 95 : 0)), [iss], noon, 1)[0];
   check('storms: no pick at all, even for the ISS', storm.plan.main === null && /stay in/.test(briefing(storm, { hour12: true, full: false, next: null, now: noon }).title));

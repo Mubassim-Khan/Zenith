@@ -175,15 +175,15 @@ export function nightAdvice(w: Weather | null, a: number, b: number, fmt: { cloc
   const rain = hs.find((h) => (h.rain ?? 0) >= 50);
   if (rain) out.push({ key: 'rain', text: `Rain likely ${at(rain)} (${Math.round(rain.rain!)}% chance).` });
   const fog = hs.find((h) => h.visM != null && h.visM < 1000);
-  if (fog) out.push({ key: 'fog', text: `Fog ${at(fog)}: even bright stars may vanish.` });
+  if (fog) out.push({ key: 'fog', text: `Fog ${at(fog)}, so even bright stars may vanish.` });
   const aod = max((h) => h.aod);
-  if (aod != null && aod >= 0.4) out.push({ key: 'haze', text: aod >= 0.8 ? 'Thick haze or dust: only bright things will show, and low ones will look orange.' : 'Hazy air: faint stars will be washed out near the horizon.' });
+  if (aod != null && aod >= 0.4) out.push({ key: 'haze', text: aod >= 0.8 ? 'Thick haze or dust, so only bright things will show, and low ones will look orange.' : 'Hazy air, so faint stars will be washed out near the horizon.' });
   const gust = max((h) => h.gustKmh);
-  if (gust != null && gust >= 40) out.push({ key: 'wind', text: `Gusts to ${fmt.imperial ? `${Math.round(gust / 1.609)} mph` : `${Math.round(gust)} km/h`}: ${gust >= 60 ? 'stay clear of trees and leave the telescope inside' : 'too windy to hold a telescope steady'}.` });
+  if (gust != null && gust >= 40) out.push({ key: 'wind', text: `Gusts to ${fmt.imperial ? `${Math.round(gust / 1.609)} mph` : `${Math.round(gust)} km/h`}, ${gust >= 60 ? 'stay clear of trees and leave the telescope inside' : 'too windy to hold a telescope steady'}.` });
   const dew = hs.find((h) => h.tempC != null && h.dewC != null && h.tempC - h.dewC <= 2);
-  if (dew && !fog) out.push({ key: 'dew', text: `Dew likely ${at(dew)}: lenses may fog, so keep them capped or warm.` });
+  if (dew && !fog) out.push({ key: 'dew', text: `Dew likely ${at(dew)}. Lenses may fog, so keep them capped or warm.` });
   const low = max((h) => (h.tempC == null ? null : -h.tempC));
-  if (low != null && -low <= 5) out.push({ key: 'cold', text: `Down to ${fmt.imperial ? `${Math.round(-low * 1.8 + 32)}°F` : `${Math.round(-low)}°C`}: dress warmer than you think.` });
+  if (low != null && -low <= 5) out.push({ key: 'cold', text: `Down to ${fmt.imperial ? `${Math.round(-low * 1.8 + 32)}°F` : `${Math.round(-low)}°C`}, so dress warmer than you think.` });
   return out;
 }
 
@@ -192,10 +192,10 @@ export type Outlook = { level: 'clear' | 'patchy' | 'hidden' | 'storm'; text: st
 export function outlookAt(w: Weather | null, t: number): Outlook | null {
   const h = hourAt(w, t);
   if (!h) return null;
-  if (stormRisk(h) === 'likely') return { level: 'storm', text: 'Thunderstorms are forecast then: stay indoors.' };
+  if (stormRisk(h) === 'likely') return { level: 'storm', text: 'Thunderstorms are forecast then, so stay indoors.' };
   if (h.visM != null && h.visM < 1000) return { level: 'hidden', text: 'Fog is forecast then, so it will probably be hidden.' };
-  if (h.cloud >= 80) return { level: 'hidden', text: `Probably clouded out: ${h.cloud}% cloud is forecast.` };
-  if (stormRisk(h) === 'possible') return { level: 'patchy', text: 'Storms are possible then: check the sky before you go out.' };
-  if (h.cloud >= 45) return { level: 'patchy', text: `Patchy: ${h.cloud}% cloud is forecast, so you may only catch part of it.` };
+  if (h.cloud >= 80) return { level: 'hidden', text: `Probably clouded out, ${h.cloud}% cloud is forecast.` };
+  if (stormRisk(h) === 'possible') return { level: 'patchy', text: 'Storms are possible then, so check the sky before you go out.' };
+  if (h.cloud >= 45) return { level: 'patchy', text: `Patchy. ${h.cloud}% cloud is forecast, so you may only catch part of it.` };
   return { level: 'clear', text: `${skyWord(h.cloud)} sky forecast (${h.cloud}% cloud).` };
 }

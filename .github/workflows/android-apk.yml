@@ -14,9 +14,9 @@ on:
         description: 'CPU architectures (comma separated: arm64-v8a, armeabi-v7a, x86_64, x86)'
         default: 'arm64-v8a'
       minify:
-        description: 'Shrink code and resources with R8 (smaller, but test the APK)'
+        description: 'Leave out code and resources nothing uses (R8). Turn off only to track down a crash'
         type: boolean
-        default: false
+        default: true
 
 # Publishing a release needs write access to this repository's contents.
 permissions:
@@ -100,7 +100,8 @@ jobs:
         working-directory: android
         env:
           ABIS: ${{ inputs.abis || 'arm64-v8a' }}
-          MINIFY: ${{ inputs.minify && 'true' || 'false' }}
+          # on for every push; without it the APK carries the whole of Jetpack Compose for one small widget (~10 MB)
+          MINIFY: ${{ github.event_name == 'workflow_dispatch' && !inputs.minify && 'false' || 'true' }}
           ZENITH_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ZENITH_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ZENITH_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
