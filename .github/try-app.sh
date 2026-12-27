@@ -4,7 +4,13 @@ set -u
 APP=app.zenith.sky; mkdir -p shots; bad=0; seen=""
 # with animations running the screen reader below never finds the screen still, and reads nothing
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
-read_screen() { rm -f shots/ui.xml; for _ in 1 2 3; do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml shots/ui.xml >/dev/null 2>&1 && return 0; sleep 3; done; echo '<none/>' > shots/ui.xml; return 1; }
+# the emulator's own home screen can freeze while it starts, and its message would cover the app (freezes of the app itself are looked for in the log)
+adb shell settings put global hide_error_dialogs 1
+sleep 60
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
+calm() { grep -q "responding" shots/ui.xml || return 1; set -- $(grep -oE 'text="Wait"[^>]*bounds="[^"]*"' shots/ui.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr -c '0-9' ' '); [ -n "${4:-}" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3; }
+read_screen() { read_once; calm && read_once; return 0; }
+read_once() { rm -f shots/ui.xml; for _ in 1 2 3; do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml shots/ui.xml >/dev/null 2>&1 && return 0; sleep 3; done; echo '<none/>' > shots/ui.xml; return 1; }
 words() { grep -oE ' (text|content-desc)="[^"]{2,}"' shots/ui.xml | sed -E 's/^ [a-z-]+="//; s/"$//' | awk '!s[$0]++' | head -14 | tr '\n' '|' | cut -c1-260; }
 adb install -r "$1" || exit 1
 adb shell pm grant $APP android.permission.ACCESS_FINE_LOCATION
@@ -47,6 +53,7 @@ if [ -n "$b" ]; then
 else echo "::warning::the night bar was not on screen"; fi
 adb shell dumpsys appwidget | grep -i "$APP" > shots/widget.txt || { echo "::error::the widget is not registered"; bad=1; }
 adb logcat -d > shots/log.txt
+grep "ANR in $APP" shots/log.txt && { echo "::error::the app froze"; bad=1; }
 grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|NoClassDefFoundError|UnsatisfiedLinkError" shots/log.txt && grep -A12 "FATAL EXCEPTION" shots/log.txt | grep -q "$APP" && bad=1
 grep -E "ReactNativeJS.*(Error|error)" shots/log.txt | head -20
 echo "::notice::$seen"
