@@ -18,12 +18,12 @@ function summary(id: SectionId, s: Settings, t: ReturnType<typeof useTracker>): 
     case 'appearance': return { system: 'Automatic', night: 'Night', day: 'Day', red: 'Red (night vision)' }[s.theme];
     case 'location': return s.manualLocation ? `Manual · ${s.manualLocation.lat.toFixed(2)}, ${s.manualLocation.lon.toFixed(2)}` : 'From GPS';
     case 'satellites': return `${s.groups.map((g) => GROUPS.find((x) => x.id === g)?.label).filter(Boolean).join(', ')} · above ${s.minElev}°`;
-    case 'map': return `${s.mapScope === 'world' ? 'Worldwide: satellites and aircraft' : s.mapScope === 'street' ? 'Your streets in 3D' : 'Only near me'}${s.mapSatTypes.length ? ` · ${s.mapSatTypes.length} types` : ''}`;
+    case 'map': return `${s.mapScope === 'world' ? 'Satellites and aircraft worldwide' : s.mapScope === 'street' ? 'Your streets in 3D' : 'Only near me'}${s.mapSatTypes.length ? ` · ${s.mapSatTypes.length} types` : ''}`;
     case 'aircraft': return s.planesOn ? `On · ${s.planeRadiusNm} nm${t.planeSource ? ` · ${t.planeSource}` : ''}` : 'Off';
     case 'notifications': {
       const n = s.watch.length + Object.keys(s.reminders).length;
       const auto = [s.alerts.overhead && 'overhead', s.alerts.visible && 'visible'].filter(Boolean).join(' + ');
-      return [n ? `${s.watch.length} watched` : 'No satellites watched', auto ? `auto: ${auto}` : null, `${s.reminderMinutes} min ahead`].filter(Boolean).join(' · ');
+      return [n ? `${s.watch.length} watched` : 'No satellites watched', auto ? `${auto} automatic` : null, `${s.reminderMinutes} min ahead`].filter(Boolean).join(' · ');
     }
     case 'camera': return `${{ responsive: 'Quick', balanced: 'Balanced', steady: 'Steady' }[s.gyroSmoothing]} smoothing · ${s.fov}° field`;
     case 'units': return `${s.units === 'metric' ? 'Kilometres' : 'Miles'} · ${s.hour12 ? '12-hour' : '24-hour'}`;

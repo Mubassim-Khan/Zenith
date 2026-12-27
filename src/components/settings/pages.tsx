@@ -2,7 +2,7 @@
  * The settings, one page per category (Settings → Appearance, Location, …). Each page is a plain component; the hub in
  * src/app/settings/index.tsx lists them and src/app/settings/[section].tsx shows one.
  */
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, Share } from 'react-native';
@@ -277,7 +277,7 @@ function Notifications() {
     <>
       {!remindersSupported ? <T v="small" color={c.warn}>Notifications need the Android or iOS app; on the web these choices are saved but nothing is scheduled.</T> : null}
       <Section label="Automatic alerts">
-        <Item title="Evening sky briefing" sub="A note a little before sunset: the best thing to see tonight, when, and which way to look"
+        <Item title="Evening sky briefing" sub="A note a little before sunset with the best thing to see tonight, when, and which way to look"
           trailing={<Toggle label="Evening sky briefing" value={s.digest} onChange={(v) => setSettings({ digest: v, digestDismissed: true })} />} />
         {s.digest ? (
           <Box>
@@ -286,13 +286,13 @@ function Notifications() {
         ) : null}
         <Item title="Passing overhead" sub={`Any loaded satellite that climbs above ${OVERHEAD_EL}°, nearly straight up`}
           trailing={<Toggle label="Passing overhead" value={s.alerts.overhead} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, overhead: v } })} />} />
-        <Item title="Visible passes" sub="Any pass you can see with your eyes: sunlit satellite, dark sky"
+        <Item title="Visible passes" sub="Any pass you can see with your eyes (sunlit satellite, dark sky)"
           trailing={<Toggle label="Visible passes" value={s.alerts.visible} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, visible: v } })} />} />
         <Item title="Skip clouded-out passes" sub="No visible-pass alert when cloud, fog or storms are forecast. Watched satellites still alert, with a note."
           trailing={<Toggle label="Skip clouded-out passes" value={s.alerts.skipCloudy} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, skipCloudy: v } })} />} />
         <Item title="Rocket launches" sub="20 minutes before a launch you might see from here. Most places are too far from a launch site to get any."
           trailing={<Toggle label="Rocket launches" value={s.alerts.launches} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, launches: v } })} />} />
-        <Item title="ISS across the Moon" sub={`Rare: when it crosses the Moon seen from home, or within ${DRIVE_KM} km`}
+        <Item title="ISS across the Moon" sub={`Rare. When it crosses the Moon seen from home, or within ${DRIVE_KM} km`}
           trailing={<Toggle label="ISS across the Moon" value={s.alerts.transits} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, transits: v } })} />} />
         <Box>
           <T v="small">Notify me this long before a pass starts</T>
@@ -336,9 +336,9 @@ function Camera() {
         <Segmented value={s.gyroSmoothing} onChange={(v) => setSettings({ gyroSmoothing: v })} options={[
           { value: 'responsive', label: 'Quick' }, { value: 'balanced', label: 'Balanced' }, { value: 'steady', label: 'Steady' },
         ]} />
-        <T v="small">Field of view: change it if markers drift as you turn</T>
+        <T v="small">Field of view. Change it if markers drift as you turn</T>
         <Row gap={8} style={{ flexWrap: 'wrap' }}>{[55, 63, 70, 78].map((v) => <Chip key={v} label={`${v}°`} active={s.fov === v} onPress={() => setSettings({ fov: v })} />)}</Row>
-        <T v="small">Compass correction: <T v="mono">{s.compassOffset >= 0 ? '+' : ''}{s.compassOffset.toFixed(0)}°</T></T>
+        <T v="small">Compass correction <T v="mono">{s.compassOffset >= 0 ? '+' : ''}{s.compassOffset.toFixed(0)}°</T></T>
         <Row gap={8}>
           <Chip label="−5°" onPress={() => setSettings({ compassOffset: getSettings().compassOffset - 5 })} />
           <Chip label="+5°" onPress={() => setSettings({ compassOffset: getSettings().compassOffset + 5 })} />
@@ -367,7 +367,7 @@ function Units() {
 // ---------------------------------------------------------------- data
 const shareReports = async () => {
   const list = await savedReports();
-  Share.share({ message: list.length ? JSON.stringify(list, null, 1) : 'No reports yet: nothing has gone wrong.' }).catch(() => {});
+  Share.share({ message: list.length ? JSON.stringify(list, null, 1) : 'No reports yet. Nothing has gone wrong.' }).catch(() => {});
 };
 
 function Data() {
@@ -385,7 +385,7 @@ function Data() {
       const r = await checkForUpdate(true);
       if (r.status === 'available') { setMsg(`Version ${r.info.version} is available`); setUpdate(r.info); }
       else if (r.status === 'error') setMsg(r.message);
-      else setMsg(CURRENT_BUILD > 0 ? `You are up to date (version ${CURRENT_VERSION})` : 'Development build: no installed version to compare');
+      else setMsg(CURRENT_BUILD > 0 ? `You are up to date (version ${CURRENT_VERSION})` : 'Development build, so there is no installed version to compare');
     } finally { setChecking(false); }
   };
   const sync = t.satSync;
@@ -411,7 +411,7 @@ function Data() {
           </View>
         ) : null}
         <Item icon="cloud-offline-outline" iconColor={c.good} title="Ready for no signal"
-          sub={`${t.satSync.updatedAt ? `Orbits saved (${age} old): the sky, passes and your sky log work offline. ` : 'Orbits not saved yet: connect once. '}Aircraft, weather and Earth imagery need a connection.`} />
+          sub={`${t.satSync.updatedAt ? `Orbits saved (${age} old). The sky, passes and your sky log work offline. ` : 'Orbits not saved yet. Connect once. '}Aircraft, weather and Earth imagery need a connection.`} />
         <Item icon="cloud-download-outline" title={checking ? 'Checking for updates…' : 'Check for updates'} loading={checking}
           sub={msg ?? (CURRENT_BUILD > 0 ? `You have version ${CURRENT_VERSION}` : 'Development build')} onPress={checkNow} />
         <Item icon="pulse-outline" iconColor={c.text2} title="Crash and speed reports"
@@ -424,7 +424,7 @@ function Data() {
           onPress={() => { if (!confirmReset) { setConfirmReset(true); return; } setSettings({ ...DEFAULTS, onboarded: true }); setConfirmReset(false); }} />
       </Section>
       <View style={{ padding: space.md, borderRadius: radius.md, backgroundColor: alpha(c.text3.startsWith('#') ? c.text3 : '#888888', 0.08) }}>
-        <T v="small">Satellites: CelesTrak (orbits and SATCAT) · Aircraft: adsb.fi / adsb.lol / OpenSky · Crews and launches: The Space Devs (Launch Library 2) · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial, distances from SIMBAD · Coastlines: Natural Earth</T>
+        <T v="small">Satellites from CelesTrak (orbits and SATCAT) · Aircraft from adsb.fi / adsb.lol / OpenSky · Crews and launches from The Space Devs (Launch Library 2) · Planets from astronomy-engine · Stars from Hipparcos via d3-celestial, distances from SIMBAD · Coastlines from Natural Earth</T>
       </View>
       {update ? <UpdatePrompt info={update} onClose={() => setUpdate(null)} /> : null}
     </>

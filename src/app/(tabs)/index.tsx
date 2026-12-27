@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -132,7 +132,7 @@ export default function Tonight() {
               </Row>
             ) : null}
             {!k.weather ? <T v="small" style={{ marginTop: space.sm }}>No weather forecast yet, so this ignores clouds and storms. Check the sky first.</T> : savedH ? <T v="small" color={c.warn} style={{ marginTop: space.sm }}>Saved forecast, {savedH} h old.</T> : null}
-            {v.level !== 'skip' || !o.storm ? <Button title="Go out: observing mode" icon="eye-outline" onPress={() => router.push('/observe')} style={{ marginTop: space.lg }} /> : null}
+            {v.level !== 'skip' || !o.storm ? <Button title="Start observing" icon="eye-outline" onPress={() => router.push('/observe')} style={{ marginTop: space.lg }} /> : null}
             {s.clearAlert ? (
               <Row gap={8} style={{ marginTop: space.md }}>
                 <T v="small" color={c.good} style={{ flex: 1 }}>{o.clearAt ? `Forecast to clear around ${clock(o.clearAt)}. I’ll tell you, and move it if the forecast changes.` : 'No clear spell in the forecast yet. I’ll keep checking.'}</T>
@@ -173,7 +173,7 @@ export default function Tonight() {
 
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => { tap(); setMore(!more); }} hitSlop={8}
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44 }}>
-        <T v="body">{more ? 'Less' : 'More: conditions, overhead, calendar'}</T>
+        <T v="body">{more ? 'Less' : 'More about tonight'}</T>
         <Ionicons name={more ? 'chevron-up' : 'chevron-down'} size={16} color={c.text2} />
       </Pressable>
 
@@ -197,7 +197,7 @@ export default function Tonight() {
           {upcoming.length ? <Section label="On the calendar" action="Almanac" onAction={() => router.push('/(tabs)/almanac')}>{upcoming.map((e) => <EventItem key={e.id} e={e} hour12={s.hour12} />)}</Section> : null}
           <View style={{ gap: 4 }}>
             <T v="label">Sources</T>
-            <T v="small">Weather and haze: Open-Meteo (CAMS) · Aurora: NOAA SWPC · Night lights: NASA · Planets & Moon: astronomy-engine · Stars: Hipparcos · Crews and launches: The Space Devs · Satellites: CelesTrak, computed on device ({t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} d`} old) · Aircraft: live ADS-B{t.planeStatus === 'error' ? ' (offline)' : ''}. Storm risk is a forecast, not live lightning detection.</T>
+            <T v="small">Weather and haze from Open-Meteo (CAMS) · Aurora from NOAA SWPC · Night lights from NASA · Planets and Moon from astronomy-engine · Stars from Hipparcos · Crews and launches from The Space Devs · Satellites from CelesTrak, computed on device ({t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} d`} old) · Aircraft from live ADS-B{t.planeStatus === 'error' ? ' (offline)' : ''}. Storm risk is a forecast, not live lightning detection.</T>
           </View>
         </>
       ) : null}

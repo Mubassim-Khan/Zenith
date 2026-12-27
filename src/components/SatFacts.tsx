@@ -42,7 +42,7 @@ export function SatFacts({ def, purpose, watched }: { def: SatDef; purpose: stri
             {size ? <Fact k="Size" v={size} /> : null}
           </View>
         ) : <T v="small">Owner and launch details could not be loaded (offline?). NORAD {def.norad}.</T>}
-        {watched ? <T v="small" color={c.accent}>{remindersSupported ? `You will be notified ${s.reminderMinutes} min before each of its passes.` : 'Watched: alerts are scheduled in the Android / iOS app.'}</T> : null}
+        {watched ? <T v="small" color={c.accent}>{remindersSupported ? `You will be notified ${s.reminderMinutes} min before each of its passes.` : 'Watched. Alerts are scheduled in the Android / iOS app.'}</T> : null}
       </View>
     </Section>
   );

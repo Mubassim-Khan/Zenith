@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React from 'react';
@@ -115,7 +115,7 @@ export function DuskNudge() {
         <Ionicons name="moon-outline" size={22} color={c.accent} style={{ marginTop: 2 }} />
         <View style={{ flex: 1, gap: 2 }}>
           <T v="heading">A nudge at dusk?</T>
-          <T v="small">One short note before sunset: the best thing to see tonight, when, and which way to look. Nothing else.</T>
+          <T v="small">One short note before sunset with the best thing to see tonight, when, and which way to look. Nothing else.</T>
         </View>
       </Row>
       <Row gap={space.sm} style={{ marginTop: space.md }}>

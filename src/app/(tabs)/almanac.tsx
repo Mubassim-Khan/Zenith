@@ -82,7 +82,7 @@ function Planets() {
           );
         })}
       </Section>
-      <T v="small">Times are when each one is at least 8° high with the sky dark enough to see it. “m” is magnitude: lower is brighter (Venus ≈ −4, faintest naked-eye stars ≈ 6).</T>
+      <T v="small">Times are when each one is at least 8° high with the sky dark enough to see it. “m” is magnitude, and lower is brighter (Venus ≈ −4, faintest naked-eye stars ≈ 6).</T>
     </>
   );
 }

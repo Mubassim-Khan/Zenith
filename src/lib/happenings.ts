@@ -29,7 +29,7 @@ export function skyAlerts(launches: Launch[], transits: Transit[], o: Observer, 
     // a time known only to the hour would send people out for nothing
     if (l.known !== 'minute' || l.t > now + 48 * 3600e3 || !inSight(l, o)) continue;
     const s = sightOf(l, o);
-    out.push({ id: `launch-${l.id}`, at: l.t - 20 * 60e3, title: `${l.rocket} launches at ${shortClock(l.t, p.hour12)}`, body: `${s.text} Launch times often slip: open the app to check.`, url: `/launch/${l.id}` });
+    out.push({ id: `launch-${l.id}`, at: l.t - 20 * 60e3, title: `${l.rocket} launches at ${shortClock(l.t, p.hour12)}`, body: `${s.text} Launch times often slip, so open the app to check.`, url: `/launch/${l.id}` });
   }
   if (p.transits) for (const x of transits) {
     if (x.km > DRIVE_KM || isRough(x, now)) continue;

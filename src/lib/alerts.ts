@@ -47,7 +47,7 @@ const body = (p: Pass, lead: number, why: AlertReason, w: Weather | null) => {
 };
 
 const text = (p: Pass, lead: number, why: AlertReason) => {
-  const look = `Look ${cardinal(p.riseAz)} in ${lead} min: it climbs to ${Math.round(p.peakEl)}° and sets in the ${cardinal(p.setAz)}.`;
+  const look = `Look ${cardinal(p.riseAz)} in ${lead} min. It climbs to ${Math.round(p.peakEl)}° and sets in the ${cardinal(p.setAz)}.`;
   if (why === 'overhead') return `Passing almost straight overhead. ${look}`;
   if (why === 'visible') return `Visible to the naked eye. ${look}`;
   return look + (p.visibility === 'visible' ? ' You can see this one.' : p.visibility === 'daylight' ? ' (in daylight, not visible to the eye)' : ' (in Earth’s shadow, not visible to the eye)');

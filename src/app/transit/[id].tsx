@@ -54,7 +54,7 @@ export default function TransitDetail() {
           </View>
         ) : null}
         <T v="body">{x.home ? 'The space station crosses the face of the Moon, seen from your own place.' : `From home it just misses. ${fmtDist(x.km, s.units)} to the ${compassWord(x.dir)}, it goes right across the middle.`} It lasts {x.lasts < 10 ? x.lasts.toFixed(1) : Math.round(x.lasts)} seconds{x.sunlit ? ', a bright dot sliding over the Moon' : ', a small dark shape against the lit part of the Moon'}.</T>
-        {rough ? <T v="body" color={c.warn}>This is still days away, and the station’s orbit changes a little every day. The place can move by several kilometres: look again the day before.</T> : null}
+        {rough ? <T v="body" color={c.warn}>This is still days away, and the station’s orbit changes a little every day. The place can move by several kilometres, so look again the day before.</T> : null}
         <StatGrid items={[
           { label: 'Moon', value: `${Math.round(x.moonAlt)}° up`, unit: cardinal(x.moonAz) },
           { label: 'Moon lit', value: `${Math.round(x.illum * 100)}%` },
@@ -64,7 +64,7 @@ export default function TransitDetail() {
         {sky ? <T v="small" color={sky.level === 'clear' ? c.good : c.warn}>{sky.text}</T> : null}
         <Section label="How to catch it">
           <Item icon="eye-outline" title="Binoculars on something steady" sub="By eye alone it is easy to miss. Get the Moon sharp a few minutes early and do not look away." />
-          <Item icon="videocam-outline" title="Film it, do not photograph it" sub="Start recording half a minute before: nobody presses the button in time." />
+          <Item icon="videocam-outline" title="Film it, do not photograph it" sub="Start recording half a minute before. Nobody presses the button in time." />
           {!x.home ? <Item icon="car-outline" title="Pick the spot in daylight" sub="Anywhere on the line works, and the strip is only a few kilometres wide. Stay off private land and roads." /> : null}
         </Section>
         {!x.home ? <Button title="Show the place on a map" icon="map-outline" onPress={openMap} /> : <Button title="Find the Moon" icon="camera" onPress={() => openAR('body-moon')} />}

@@ -23,8 +23,8 @@ export function useHealth(): Issue[] {
     if (sats && planes) out.push({ key: 'offline', level: 'warn', title: 'You look offline', body: `Showing saved orbits${t.epochAgeH ? ` (${t.epochAgeH < 48 ? `${Math.round(t.epochAgeH)} h` : `${(t.epochAgeH / 24).toFixed(1)} days`} old)` : ''}. Satellites and the sky still work; aircraft and weather are paused.`, retry: t.refresh });
     else if (sats) out.push({ key: 'sats', level: 'warn', title: 'Using saved orbits', body: t.satSync.note ?? t.satError ?? 'The satellite download failed, so the copy on your phone is in use.', retry: t.refresh });
     else if (planes) out.push({ key: 'planes', level: 'info', title: 'Aircraft feed unavailable', body: t.planeError ? `${t.planeError}. Trying again shortly.` : 'Trying again shortly.', retry: t.refresh });
-    if (t.epochAgeH > 96 && !sats) out.push({ key: 'old', level: 'warn', title: 'Orbit data is getting old', body: `${(t.epochAgeH / 24).toFixed(1)} days: satellite positions drift. Refresh when you are online.`, retry: t.refresh });
-    if (weather?.stale) out.push({ key: 'wx', level: 'info', title: 'Clouds: old forecast', body: `Saved ${Math.max(1, Math.round((now - weather.fetchedAt) / 3600e3))} h ago; it will update when you are back online.`, retry: refresh });
+    if (t.epochAgeH > 96 && !sats) out.push({ key: 'old', level: 'warn', title: 'Orbit data is getting old', body: `${(t.epochAgeH / 24).toFixed(1)} days old, and satellite positions drift. Refresh when you are online.`, retry: t.refresh });
+    if (weather?.stale) out.push({ key: 'wx', level: 'info', title: 'Old cloud forecast', body: `Saved ${Math.max(1, Math.round((now - weather.fetchedAt) / 3600e3))} h ago; it will update when you are back online.`, retry: refresh });
     return out;
   }, [t.satStatus, t.satSync.note, t.satError, t.planeStatus, t.planeError, t.locStatus, t.epochAgeH, now, t.refresh, s.planesOn, weather, refresh]);
 }

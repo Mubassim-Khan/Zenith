@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown } from 'react-native-reanimated';
@@ -318,7 +318,7 @@ export function EarthView() {
                 </Squish>
               </View>
             ) : null}
-            <Squish onPress={() => { tap(); setWhy(!why); }} hitSlop={8} scaleTo={0.85} style={[styles.hide, why && styles.hideOn]} accessibilityRole="button" accessibilityState={{ expanded: why }} accessibilityLabel="About this imagery: why it is this old">
+            <Squish onPress={() => { tap(); setWhy(!why); }} hitSlop={8} scaleTo={0.85} style={[styles.hide, why && styles.hideOn]} accessibilityRole="button" accessibilityState={{ expanded: why }} accessibilityLabel="Why this imagery is this old">
               <Ionicons name={why ? 'information-circle' : 'information-circle-outline'} size={18} color={why ? INK : DIM} />
             </Squish>
             <Squish onPress={() => { tap(); setWhy(false); setSettings({ earthCard: false }); }} hitSlop={8} scaleTo={0.85} style={styles.hide} accessibilityRole="button" accessibilityLabel="Hide this card">
@@ -354,20 +354,20 @@ const fmtDay = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString(
 function explain(layer: EarthLayerId): { title?: string; text: string; stage?: Stage }[] {
   switch (layer) {
     case 'today': return [
-      { text: 'Zoom in and the picture gets sharper but older. Each step is the freshest free imagery at that detail:' },
-      { stage: 'day', title: 'Yesterday · 250 m per pixel.', text: 'NOAA-20 and NOAA-21 photograph the whole planet every day. Fresh, but a city block is one pixel: good for clouds, storms and countries.' },
-      { stage: 'week', title: 'This week · 30 m per pixel.', text: 'Landsat and Sentinel-2 (NASA’s HLS) show rivers, fields, airports and districts. Each pass covers only a strip, so a place is seen every 2–5 days: the last 6 days are stitched, newest on top. Where none passed, yesterday’s picture shows through.' },
+      { text: 'Zoom in and the picture gets sharper but older. Each step is the freshest free imagery at that detail.' },
+      { stage: 'day', title: 'Yesterday · 250 m per pixel.', text: 'NOAA-20 and NOAA-21 photograph the whole planet every day. Fresh, but a city block is one pixel. It is good for clouds, storms and countries.' },
+      { stage: 'week', title: 'This week · 30 m per pixel.', text: 'Landsat and Sentinel-2 (NASA’s HLS) show rivers, fields, airports and districts. Each pass covers only a strip, so a place is seen every 2–5 days. The last 6 days are stitched, newest on top. Where none passed, yesterday’s picture shows through.' },
       { stage: 'photo', title: 'Street level · under 1 m.', text: 'The clearest recent photo of each area, collected by Esri. Months to a few years old.' },
       { text: 'Sharp and current at the same time is only sold commercially (Maxar, Planet). No free source has it.' },
     ];
     case 'detail': return [
-      { text: 'These are the sharpest photos available for free: satellite and aircraft photos (Vantor/Maxar and others) collected by Esri, picking the clearest cloud-free shot of each area.' },
+      { text: 'These are the sharpest photos available for free. They are satellite and aircraft photos (Vantor/Maxar and others) collected by Esri, picking the clearest cloud-free shot of each area.' },
       { text: 'That is why they are months or years old, and why neighbouring areas can have different dates. The date shown is for the photo under the centre of the screen.' },
       { text: 'For what the planet looks like today, switch to Daily.' },
     ];
     case 'live': return [
-      { text: 'Weather satellites 36,000 km up stay above one spot and photograph their side of Earth every 10 minutes: GOES-East (the Americas, Atlantic), GOES-West (Pacific) and Himawari-9 (East Asia, Australia). Pictures arrive 10–30 minutes after they are taken.' },
-      { text: 'Europe’s Meteosat images are not published by NASA’s imagery service, so Europe, Africa and West / South Asia show the last daily picture instead. Nothing is missing there: no live picture is available.' },
+      { text: 'Weather satellites 36,000 km up stay above one spot and photograph their side of Earth every 10 minutes. They are GOES-East (the Americas, Atlantic), GOES-West (Pacific) and Himawari-9 (East Asia, Australia). Pictures arrive 10–30 minutes after they are taken.' },
+      { text: 'Europe’s Meteosat images are not published by NASA’s imagery service, so Europe, Africa and West / South Asia show the last daily picture instead. Nothing is missing there, there is just no live picture to show.' },
       { text: 'Himawari only has a plain visible band here, which is black at night, so its side switches to infrared after dark.' },
     ];
     case 'infrared': return [

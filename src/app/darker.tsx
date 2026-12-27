@@ -43,7 +43,7 @@ export default function Darker() {
       <Screen padTop={false}>
         <View style={{ gap: 6 }}>
           <T v="title">Somewhere darker</T>
-          <T v="body">{bortle ? `Your sky is Bortle ${bortle}: stars to about magnitude ${BORTLE_INFO[bortle].limitMag}. These are the closest places that do better.` : bortleLoading ? 'Measuring your own sky first…' : 'Light pollution could not be measured here.'}</T>
+          <T v="body">{bortle ? `Your sky is Bortle ${bortle}, which shows stars to about magnitude ${BORTLE_INFO[bortle].limitMag}. These are the closest places that do better.` : bortleLoading ? 'Measuring your own sky first…' : 'Light pollution could not be measured here.'}</T>
         </View>
         {!bortle ? (bortleLoading ? <Loading label="Measuring light pollution…" /> : <Empty icon="cloud-offline-outline" title="No estimate" body="Set your location, or try again with a connection." />)
           : !mine ? <Loading label="Searching 150 km around you…" />
@@ -58,7 +58,7 @@ export default function Darker() {
               ))}
             </Section>
           )}
-        <T v="small">Estimated from NASA’s night-lights picture (2016, about ±1 class). Distances are straight lines. Tapping a place opens it in Google Maps. It shows where the sky is dark, not whether the spot is open or safe: check access, tell someone where you are going, and look at the storm forecast.</T>
+        <T v="small">Estimated from NASA’s night-lights picture (2016, about ±1 class). Distances are straight lines. Tapping a place opens it in Google Maps. It shows where the sky is dark, not whether the spot is open or safe. Check access, tell someone where you are going, and look at the storm forecast.</T>
       </Screen>
     </View>
   );

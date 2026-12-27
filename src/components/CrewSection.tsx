@@ -18,7 +18,7 @@ export function CrewSection({ norad }: { norad: number }) {
         <Item key={p.name} icon="person-outline" title={p.name} sub={[p.role, p.agency, p.country].filter(Boolean).join(' · ')}
           trailing={p.since ? <T v="mono" style={{ fontSize: 12 }}>{days(p.since)} {days(p.since) === 1 ? 'day' : 'days'}</T> : undefined} />
       ))}
-      <T v="small" style={{ paddingHorizontal: 16, paddingVertical: 10 }}>{old ? `As of ${new Date(crew.at).toLocaleDateString([], { day: 'numeric', month: 'long' })}. ` : ''}Source: The Space Devs.</T>
+      <T v="small" style={{ paddingHorizontal: 16, paddingVertical: 10 }}>{old ? `As of ${new Date(crew.at).toLocaleDateString([], { day: 'numeric', month: 'long' })}. ` : ''}Crew data from The Space Devs.</T>
     </Section>
   );
 }

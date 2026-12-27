@@ -35,7 +35,7 @@ export default function Launches() {
         </Section>
         {dated.length ? <Section label={seen.length ? 'Elsewhere' : 'Next up'}>{dated.map((l) => <LaunchRow key={l.id} l={l} o={observer} />)}</Section> : null}
         {later.length ? <Section label="No date yet">{later.map((l) => <LaunchRow key={l.id} l={l} o={observer} />)}</Section> : null}
-        {next.length ? <T v="small">Source: The Space Devs, Launch Library 2{old >= 12 ? `, ${old} h ago` : ''}. Launch times often slip.</T> : null}
+        {next.length ? <T v="small">Launch data from The Space Devs, Launch Library 2{old >= 12 ? `, ${old} h ago` : ''}. Launch times often slip.</T> : null}
       </Screen>
     </View>
   );

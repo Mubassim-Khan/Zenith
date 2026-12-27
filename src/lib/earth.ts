@@ -4,7 +4,7 @@
  *    the best recent cloud-free photo, often months to a few years old. Its capture date comes from Esri's metadata service.
  *  - Today: NASA GIBS, VIIRS on NOAA-20 with NOAA-21 filling its swath gaps, true colour, one global picture per day
  *    (250 m per pixel); from zoom ~8 the Esri photo mosaic fades in on top.
- *  - Live clouds / Infrared: NASA GIBS, geostationary weather satellites every 10 minutes: GOES-East (Americas, Atlantic),
+ *  - Live clouds / Infrared: NASA GIBS, geostationary weather satellites every 10 minutes. They are GOES-East (Americas, Atlantic),
  *    GOES-West (Pacific) and Himawari-9 (East Asia, Australia, western Pacific). Infrared works by night too, best for storms.
  *  - Night lights: NASA GIBS, VIIRS NOAA-20 day/night band, last night's lights and moonlit clouds.
  * GIBS publishes, per layer, the times it has (DescribeDomains); the newest one is what we show.
@@ -31,7 +31,7 @@ export type TileSpec = {
 type GibsLayer = { layer: string; tms: string; ext: 'jpg' | 'png'; maxzoom: number; sat?: string; /** one picture per day (times are dates) */ daily?: boolean };
 
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
-const GIBS_ATTR = 'Imagery: <a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a> / ESDIS';
+const GIBS_ATTR = 'Imagery from <a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a> / ESDIS';
 
 export const DAILY_TRUE: GibsLayer = { layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', tms: 'GoogleMapsCompatible_Level9', ext: 'jpg', maxzoom: 9, sat: 'NOAA-20 (VIIRS)' };
 export const NIGHT: GibsLayer = { layer: 'VIIRS_NOAA20_DayNightBand_At_Sensor_Radiance', tms: 'GoogleMapsCompatible_Level8', ext: 'png', maxzoom: 8, sat: 'NOAA-20 (VIIRS day/night band)' };
@@ -68,10 +68,10 @@ export const GEO: { id: string; name: string; region: string; lon: number; night
 ];
 
 export const EARTH_LAYERS: { id: EarthLayerId; label: string; icon: string; cadence: Cadence; blurb: string }[] = [
-  { id: 'detail', label: 'Detail', icon: 'business-outline', cadence: 'photo', blurb: 'Sharpest photos: streets, buildings, mountains. Months to a few years old.' },
+  { id: 'detail', label: 'Detail', icon: 'business-outline', cadence: 'photo', blurb: 'Sharpest photos of streets, buildings and mountains. Months to a few years old.' },
   { id: 'today', label: 'Daily', icon: 'earth-outline', cadence: 'daily', blurb: 'The whole planet in true colour, a new picture every day. Zoom in and it sharpens into photos.' },
-  { id: 'live', label: 'Live clouds', icon: 'cloudy-outline', cadence: 'live', blurb: 'Weather satellites, a new picture every 10 minutes. Elsewhere: today’s picture.' },
-  { id: 'infrared', label: 'Storms (IR)', icon: 'thunderstorm-outline', cadence: 'live', blurb: 'Cloud-top temperature, day and night: the coldest, brightest tops are the strongest storms.' },
+  { id: 'live', label: 'Live clouds', icon: 'cloudy-outline', cadence: 'live', blurb: 'Weather satellites, a new picture every 10 minutes. Elsewhere, today’s picture.' },
+  { id: 'infrared', label: 'Storms (IR)', icon: 'thunderstorm-outline', cadence: 'live', blurb: 'Cloud-top temperature, day and night. The coldest, brightest tops are the strongest storms.' },
   { id: 'night', label: 'Night lights', icon: 'moon-outline', cadence: 'daily', blurb: 'Cities, fires and moonlit clouds from last night (NOAA-20 day/night band).' },
 ];
 
@@ -94,7 +94,7 @@ const gibsUrl = (g: GibsLayer, time: string) => `${GIBS}/${g.layer}/default/${ti
 
 export const ESRI_IMAGERY = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 export const ESRI_LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
-const ESRI_ATTR = 'Imagery: Esri, Vantor, Maxar, Earthstar Geographics and the GIS user community';
+const ESRI_ATTR = 'Imagery from Esri, Vantor, Maxar, Earthstar Geographics and the GIS user community';
 
 /** times: GIBS layer name → the time to show (ISO date for daily, ISO minute for live). Missing = layer not available. */
 export function tilesFor(id: EarthLayerId, times: Record<string, string | undefined>, labels: boolean, now = Date.now()): TileSpec[] {
@@ -112,7 +112,7 @@ export function tilesFor(id: EarthLayerId, times: Record<string, string | undefi
       if (week) {
         const days = Array.from({ length: HLS_DAYS }, (_, i) => stepTime(week, i, 'daily'));
         const [first, ...rest] = days.flatMap((d) => [gibsUrl(HLS, d), gibsUrl(HLS_L, d)]);
-        out.push({ id: 'week', url: first, fill: rest, maxzoom: HLS.maxzoom, fadeIn: WEEK_FADE, attribution: GIBS_ATTR + ' · HLS: NASA, USGS, ESA' });
+        out.push({ id: 'week', url: first, fill: rest, maxzoom: HLS.maxzoom, fadeIn: WEEK_FADE, attribution: GIBS_ATTR + ' · HLS by NASA, USGS, ESA' });
       }
       out.push({ id: 'close', url: ESRI_IMAGERY, maxzoom: 19, fadeIn: week ? PHOTO_FADE : [7.5, 9.5], attribution: ESRI_ATTR });
     }
@@ -133,7 +133,7 @@ export function tilesFor(id: EarthLayerId, times: Record<string, string | undefi
     }
   }
   if (labels) {
-    out.push({ id: 'labels', url: ESRI_LABELS, maxzoom: 19, attribution: 'Labels: Esri' });
+    out.push({ id: 'labels', url: ESRI_LABELS, maxzoom: 19, attribution: 'Labels by Esri' });
   }
   return out;
 }

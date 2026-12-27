@@ -94,7 +94,7 @@ export function RecapCard({ r }: { r: Recap }) {
       </View>
       <View style={{ position: 'absolute', left: 22, right: 22, top: 262, gap: 10 }}>
         {r.best ? <View><Text style={label}>Best sighting</Text><Text numberOfLines={1} style={{ fontFamily: F.serif, fontSize: 25, lineHeight: 31, color: c.text }}>{sightingName(r.best)}</Text></View> : null}
-        {r.fresh.length ? <Text numberOfLines={2} style={{ fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: c.text2 }}>New: {r.fresh.slice(0, 6).join(', ')}{r.fresh.length > 6 ? ` and ${r.fresh.length - 6} more` : ''}</Text> : null}
+        {r.fresh.length ? <Text numberOfLines={2} style={{ fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: c.text2 }}>First sight of {r.fresh.slice(0, 6).join(', ')}{r.fresh.length > 6 ? ` and ${r.fresh.length - 6} more` : ''}</Text> : null}
       </View>
     </Frame>
   );

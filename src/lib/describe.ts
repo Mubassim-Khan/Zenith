@@ -31,12 +31,12 @@ export function verdict(o: Obj, darkness: 'day' | 'twilight' | 'night', minElev:
     if (o.sunlit === false) return { label: 'In Earth’s shadow', tone: 'warn', why: 'No sunlight is reaching it, so there is nothing to reflect.' };
     if (darkness === 'day') return { label: 'Sky too bright', tone: 'warn', why: 'It’s overhead, but daylight drowns it out.' };
     if (o.el < Math.max(minElev, 5)) return { label: 'Low', tone: 'warn', why: 'Close to the horizon; haze and buildings may hide it.' };
-    if (sky?.level === 'storm') return { label: 'Storm risk', tone: 'warn', why: 'It’s up there, but thunderstorms are forecast this hour: stay indoors.' };
+    if (sky?.level === 'storm') return { label: 'Storm risk', tone: 'warn', why: 'It’s up there, but thunderstorms are forecast this hour. Stay indoors.' };
     if (sky?.level === 'hidden') return { label: 'Likely clouded out', tone: 'warn', why: 'It’s up there and sunlit, but the forecast says cloud or fog is in the way.' };
     return { label: 'Visible now', tone: 'good', why: 'Sunlit against a dark sky. Look for a steady star gliding across.' };
   }
   if (o.el < PLANE_MIN_EL) return { label: 'Low', tone: 'warn', why: 'Close to the horizon and hard to pick out.' };
-  if (o.rangeKm > PLANE_MAX_RANGE_KM) return { label: 'Distant', tone: 'warn', why: 'Over ~45 km away: a speck or a contrail at best.' };
+  if (o.rangeKm > PLANE_MAX_RANGE_KM) return { label: 'Distant', tone: 'warn', why: 'Over ~45 km away, a speck or a contrail at best.' };
   return { label: 'Visible now', tone: 'good', why: darkness === 'day' ? 'Look for a small bright shape, maybe trailing a contrail.' : 'Look for blinking navigation lights.' };
 }
 
@@ -51,5 +51,5 @@ export function describeNight(n: Night, hour12: boolean, bortle?: number | null)
     : n.moonset && n.moonset.getTime() < sunrise && n.moonset.getTime() > sunset ? `sets at ${fmtClock(n.moonset, hour12)}`
     : 'is up for most of the night';
   const quality = bortle != null && bortle >= 7 ? 'city light hides faint stars, so planets, the Moon and satellites it is' : bortle != null && bortle >= 5 && n.darkScore >= 5 ? 'good for bright stars and planets from here' : n.darkScore >= 8 ? 'an excellent night for faint stars' : n.darkScore >= 5 ? 'a decent night once the Moon is low' : 'best for planets, the Moon and satellites';
-  return `${moon} ${moonWhen}: ${quality}.`;
+  return `${moon} ${moonWhen}, ${quality}.`;
 }

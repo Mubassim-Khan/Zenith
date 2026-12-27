@@ -66,7 +66,7 @@ const PLANET: Partial<Record<BodyId, number>> = { venus: 46, jupiter: 44, saturn
 const FIGURES: Record<string, string> = {
   Ori: 'Three stars in a short straight row are the belt.', UMa: 'Seven bright stars in the shape of a ladle.', Cas: 'Five stars in a crooked W.', Leo: 'A backwards question mark, with a bright star at its foot.',
   Sco: 'A long hook of stars around a red one, Antares.', Cyg: 'A big cross, flying along the Milky Way.', Lyr: 'Look for Vega, one of the brightest stars of all.', Tau: 'Orange Aldebaran, and the little cluster of the Pleiades close by.',
-  Gem: 'Two bright stars side by side: Castor and Pollux.', Peg: 'A huge, almost empty square of four stars.', Cru: 'A small, bright cross.', Cen: 'Two brilliant stars pointing at the Southern Cross.', CMa: 'Sirius, the brightest star in the night sky.', Boo: 'Orange Arcturus: follow the curve of the ladle’s handle.', Sgr: 'A teapot, with the Milky Way for steam.',
+  Gem: 'Two bright stars side by side, Castor and Pollux.', Peg: 'A huge, almost empty square of four stars.', Cru: 'A small, bright cross.', Cen: 'Two brilliant stars pointing at the Southern Cross.', CMa: 'Sirius, the brightest star in the night sky.', Boo: 'Orange Arcturus. Follow the curve of the ladle’s handle.', Sgr: 'A teapot, with the Milky Way for steam.',
 };
 /** these lean on fainter stars, which a city hides */
 const NOT_IN_CITY = ['Tau', 'Peg', 'Sgr'];
@@ -213,29 +213,29 @@ export const pickTitle = (p: Pick, hour12: boolean) => pickName(p, hour12) + (p.
 export function alsoLine(plan: Plan): string {
   const n = plan.passes, more = n > 9 ? 'plenty of satellites' : n ? `${n} ${plan.main?.kind === 'pass' || plan.also.some((p) => p.kind === 'pass') ? 'more ' : ''}satellite pass${n > 1 ? 'es' : ''}` : null;
   const l = [...plan.also.map((p) => p.name.replace(/^The Moon$/, 'the Moon')), more].filter(Boolean);
-  return l.length ? `Also tonight: ${l.join(', ')}.` : '';
+  return l.length ? `You can also see ${l.join(', ')}.` : '';
 }
 
 /** "Next good chance: Tuesday, ISS at 6:50 pm" */
 export function nextLine(p: Pick | null, hour12: boolean, now: number): string {
   if (!p) return '';
   const at = p.t ?? p.end, days = Math.round((new Date(at).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86400e3);
-  return `Next good chance: ${days === 0 ? 'later tonight' : days === 1 ? 'tomorrow' : new Date(at).toLocaleDateString([], { weekday: 'long' })}, ${pickName(p, hour12).replace(/ tonight$/, '')}.`;
+  return `The next good chance is ${days === 0 ? 'later tonight' : days === 1 ? 'tomorrow' : new Date(at).toLocaleDateString([], { weekday: 'long' })}, ${pickName(p, hour12).replace(/ tonight$/, '')}.`;
 }
 
-export const NO_PICK = { storm: 'Storms tonight: stay in', cloud: 'Cloudy tonight', quiet: 'A quiet sky tonight' } as const;
+export const NO_PICK = { storm: 'Storms tonight, stay in', cloud: 'Cloudy tonight', quiet: 'A quiet sky tonight' } as const;
 
 /** The dusk notification for one night. */
 export function briefing(d: Day, o: { hour12: boolean; full: boolean; next: Pick | null; aboard?: number | null; now: number }): { title: string; body: string } {
   const { plan, night } = d, m = plan.main;
   const storm = plan.reason === 'storm' ? 'Stay indoors if you hear thunder.' : '';
-  if (!m) return { title: NO_PICK[plan.reason ?? 'quiet'], body: [storm, nextLine(o.next, o.hour12, o.now) || (plan.reason === 'quiet' ? 'Nothing stands out: a good night for just looking up.' : 'Nothing to miss out there.')].filter(Boolean).join(' ') };
+  if (!m) return { title: NO_PICK[plan.reason ?? 'quiet'], body: [storm, nextLine(o.next, o.hour12, o.now) || (plan.reason === 'quiet' ? 'Nothing stands out, so it is a good night for just looking up.' : 'Nothing to miss out there.')].filter(Boolean).join(' ') };
   const people = m.norad === ISS && o.aboard ? `${o.aboard} people are aboard. ` : '';
   const how = m.kind === 'pass' ? `Climbs to ${m.alt}°. ` : m.alt != null && m.kind === 'body' ? `${m.alt}° up. ` : '';
   const sky = m.sky ? (m.sky.level === 'clear' ? 'Clear sky forecast. ' : 'Some cloud, so be patient. ') : '';
   if (!o.full) {
     const big = plan.also.find((p) => p.base >= 70);
-    return { title: pickTitle(m, o.hour12), body: `${big ? `A big night: ${pickName(big, o.hour12)} too. ` : ''}${how}${people}${sky}${alsoLine(plan)}`.trim() };
+    return { title: pickTitle(m, o.hour12), body: `${big ? `A big night, with ${pickName(big, o.hour12)} too. ` : ''}${how}${people}${sky}${alsoLine(plan)}`.trim() };
   }
   const list = [...plan.also].sort((a, b) => (a.t ?? a.end) - (b.t ?? b.end)).map((p) => pickTitle(p, o.hour12));
   const moon = `${night.moonName}, ${Math.round(night.moonIllum * 100)}% lit.${night.astroDusk ? ` Fully dark at ${shortClock(night.astroDusk.getTime(), o.hour12)}.` : ''}`;

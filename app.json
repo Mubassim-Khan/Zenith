@@ -42,7 +42,8 @@
         "expo-camera",
         {
           "cameraPermission": "Zenith uses the camera to overlay satellites and aircraft on the sky.",
-          "recordAudioAndroid": false
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       [

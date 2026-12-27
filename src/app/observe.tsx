@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { DimChips } from '@/components/Dimmer';
 import { NightVision } from '@/components/NightVision';
 import { EventItem, Glyph, BodyDot, openAR, openBody, UpcomingRow } from '@/components/kit';
@@ -60,7 +60,7 @@ function Inner() {
         <View style={{ gap: 6 }}>
           <T v="label">Observing mode</T>
           <T v="title">Go out</T>
-          <T v="body">{cloud != null ? `${skyWord(cloud)} right now (${cloud}% cloud).${clear ? ` Forecast to clear around ${fmtClock(clear, s.hour12)}.` : ''}` : 'No forecast: check the sky for storm clouds before you settle in.'}{faintest != null && faintest > 0 ? ` ${lightWord(faintest).title} sky: look for ${lightWord(faintest).see}.` : ''}</T>
+          <T v="body">{cloud != null ? `${skyWord(cloud)} right now (${cloud}% cloud).${clear ? ` Forecast to clear around ${fmtClock(clear, s.hour12)}.` : ''}` : 'There is no forecast, so check the sky for storm clouds before you settle in.'}{faintest != null && faintest > 0 ? ` ${lightWord(faintest).title} sky, so look for ${lightWord(faintest).see}.` : ''}</T>
         </View>
 
         {storm ? (
@@ -69,7 +69,7 @@ function Inner() {
               <Ionicons name="thunderstorm-outline" size={24} color={c.bad} />
               <View style={{ flex: 1, gap: 4 }}>
                 <T v="heading">{storm.risk === 'likely' ? 'Thunderstorms forecast' : 'Storms possible'} {storm.from <= now ? 'now' : `from ${fmtClock(storm.from, s.hour12)}`}</T>
-                <T v="body">{storm.risk === 'likely' ? 'Go indoors or into a car.' : 'Keep an eye on the horizon.'} If you hear thunder you are close enough to be struck: go in, and wait 30 minutes after the last of it.</T>
+                <T v="body">{storm.risk === 'likely' ? 'Go indoors or into a car.' : 'Keep an eye on the horizon.'} If you hear thunder you are close enough to be struck. Go in, and wait 30 minutes after the last of it.</T>
                 <T v="small">A forecast, not live lightning detection.</T>
               </View>
             </Row>

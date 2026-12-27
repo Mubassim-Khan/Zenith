@@ -38,7 +38,7 @@ export default function EventDetail() {
     if (reminderId) { await cancelReminder(reminderId); const r = { ...s.reminders }; delete r[e.id]; setSettings({ reminders: r }); return; }
     const nid = await scheduleAt(e.title, e.detail, e.date, 60);
     if (nid) setSettings({ reminders: { ...s.reminders, [e.id]: nid } });
-    else setMsg(remindersSupported ? 'Could not schedule: allow notifications (and the event must be more than an hour away).' : 'Reminders need the iOS or Android app.');
+    else setMsg(remindersSupported ? 'Could not schedule this. Allow notifications first, and pick an event more than an hour away.' : 'Reminders need the iOS or Android app.');
   };
 
   return (
