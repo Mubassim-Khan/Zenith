@@ -12,7 +12,7 @@ import { loadTilePixels } from './tilePixels';
 
 const Z = 7;
 const N = 2 ** Z;
-const RADIUS_PX = 90; // ~100 km at 1.1 km per pixel
+export const RADIUS_PX = 90; // ~100 km at 1.1 km per pixel
 const FLOOR = 75; // the picture has a dim background even over empty desert: anything at or under this is "no light"
 const KEY = 'zenith:lightpollution:v1';
 
@@ -77,6 +77,35 @@ const tileAt = (tx: number, ty: number) => {
   return p;
 };
 
+/** The night-lights picture around a place. `lum` is 0..255 brightness and `water` tells sea and lakes (one flat dark blue) from land. */
+export async function nightLights(lat: number, lon: number, radiusPx: number) {
+  const [wx, wy] = worldPx(lat, lon);
+  const cx = Math.floor(wx), cy = Math.floor(wy);
+  const x0 = Math.floor((cx - radiusPx) / 256), x1 = Math.floor((cx + radiusPx) / 256);
+  const y0 = Math.floor((cy - radiusPx) / 256), y1 = Math.floor((cy + radiusPx) / 256);
+  const got = new Map<string, Uint8Array | null>();
+  const jobs: Promise<void>[] = [];
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) jobs.push(tileAt(tx, ty).then((v) => { got.set(`${tx}/${ty}`, v); }));
+  await Promise.all(jobs);
+  // the centre tile is essential; a missing neighbour just counts as dark (and as water, so nobody is sent there)
+  if (!got.get(`${Math.floor(cx / 256)}/${Math.floor(cy / 256)}`)) return null;
+  const at = (x: number, y: number): [Uint8Array, number] | null => {
+    const t = got.get(`${Math.floor(x / 256)}/${Math.floor(y / 256)}`);
+    return t ? [t, ((((y % 256) + 256) % 256) * 256 + (((x % 256) + 256) % 256)) * 4] : null;
+  };
+  return {
+    cx, cy, kmPerPx: (156.54303 * Math.cos((lat * Math.PI) / 180)) / N,
+    lum: (x: number, y: number) => { const p = at(x, y); return p ? Math.max(p[0][p[1]], p[0][p[1] + 1], p[0][p[1] + 2]) : 0; },
+    water: (x: number, y: number) => { const p = at(x, y); return !p || (p[0][p[1]] + p[0][p[1] + 1] <= 10 && p[0][p[1] + 2] <= 16); },
+  };
+}
+
+/** World pixel (the grid `nightLights` uses) back to latitude and longitude. */
+export const pxToLatLon = (x: number, y: number) => ({
+  lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / (N * 256)))) * 180) / Math.PI,
+  lon: ((x + 0.5) / (N * 256)) * 360 - 180,
+});
+
 let memo: LightPollution | null = null;
 const near = (m: LightPollution, lat: number, lon: number) => Math.abs(m.lat - lat) < 0.1 && Math.abs(m.lon - lon) < 0.1;
 
@@ -85,24 +114,9 @@ export async function getLightPollution(lat: number, lon: number): Promise<Light
   if (memo && near(memo, lat, lon)) return memo;
   try { const raw = await AsyncStorage.getItem(KEY); const s = raw ? (JSON.parse(raw) as LightPollution) : null; if (s && near(s, lat, lon)) { memo = s; return s; } } catch { /* none saved */ }
 
-  const [wx, wy] = worldPx(lat, lon);
-  const cx = Math.floor(wx), cy = Math.floor(wy);
-  const x0 = Math.floor((cx - RADIUS_PX) / 256), x1 = Math.floor((cx + RADIUS_PX) / 256);
-  const y0 = Math.floor((cy - RADIUS_PX) / 256), y1 = Math.floor((cy + RADIUS_PX) / 256);
-  const got = new Map<string, Uint8Array | null>();
-  const jobs: Promise<void>[] = [];
-  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) jobs.push(tileAt(tx, ty).then((v) => { got.set(`${tx}/${ty}`, v); }));
-  await Promise.all(jobs);
-  // the centre tile is essential; a missing neighbour just counts as dark
-  if (!got.get(`${Math.floor(cx / 256)}/${Math.floor(cy / 256)}`)) return null;
-  const pixel = (x: number, y: number) => {
-    const t = got.get(`${Math.floor(x / 256)}/${Math.floor(y / 256)}`);
-    if (!t) return 0;
-    const i = ((((y % 256) + 256) % 256) * 256 + (((x % 256) + 256) % 256)) * 4;
-    return Math.max(t[i], t[i + 1], t[i + 2]);
-  };
-  const kmPerPx = (156.54303 * Math.cos((lat * Math.PI) / 180)) / N;
-  const { glow, center } = skyGlow(pixel, cx, cy, kmPerPx);
+  const v = await nightLights(lat, lon, RADIUS_PX);
+  if (!v) return null;
+  const { glow, center } = skyGlow(v.lum, v.cx, v.cy, v.kmPerPx);
   const out: LightPollution = { bortle: bortleFromGlow(glow, center), glow: Math.round(glow * 1000) / 1000, lat, lon };
   memo = out;
   AsyncStorage.setItem(KEY, JSON.stringify(out)).catch(() => {});

@@ -186,6 +186,50 @@ export type Window = {
   when: 'evening' | 'morning' | 'all night' | 'night';
 };
 
+// ---- where a body is on the sky, cheaply. Its exact position is a long sum of terms, but it moves smoothly: worked out exactly a
+// couple of times a day (hourly for the Moon, which is close enough for your own spot on Earth to matter) and read off a curve
+// through three of those in between, it is right to a few thousandths of a degree.
+type Eq = { ra: number; dec: number };
+const tracks = new Map<string, Map<number, Eq>>();
+function trackOf(body: A.Body, o: Observer): (t: number) => Eq {
+  const key = `${body}|${o.lat}|${o.lon}|${o.altM}`, obs = toObs(o);
+  if (!tracks.has(key)) { if (tracks.size > 24) tracks.clear(); tracks.set(key, new Map()); }
+  const nodes = tracks.get(key)!;
+  const step = body === A.Body.Moon ? 3600e3 : 12 * 3600e3;
+  const node = (i: number) => {
+    let e = nodes.get(i);
+    if (!e) {
+      if (nodes.size > 3000) nodes.clear();
+      const q = A.Equator(body, new Date(i * step), obs, true, true);
+      nodes.set(i, (e = { ra: q.ra, dec: q.dec }));
+    }
+    return e;
+  };
+  return (t) => {
+    const i = Math.round(t / step), x = t / step - i, a = node(i - 1), b = node(i), c = node(i + 1);
+    // right ascension runs 0..24 h: keep the three values on the same side of midnight
+    const near = (v: number) => (v - b.ra > 12 ? v - 24 : v - b.ra < -12 ? v + 24 : v);
+    const curve = (p: number, q: number, r: number) => q + (x * (r - p)) / 2 + (x * x * (p - 2 * q + r)) / 2;
+    return { ra: (curve(near(a.ra), b.ra, near(c.ra)) + 24) % 24, dec: curve(a.dec, b.dec, c.dec) };
+  };
+}
+
+const WINDOW_STEP = 10 * 60e3;
+/** The Sun's height every 10 minutes from noon to noon: the same for every planet, so worked out once per night. */
+const sunNights = new Map<string, number[]>();
+function sunNight(o: Observer, noon: number): number[] {
+  const key = `${o.lat}|${o.lon}|${o.altM}|${noon}`;
+  let a = sunNights.get(key);
+  if (!a) {
+    if (sunNights.size > 120) sunNights.clear();
+    const sun = trackOf(A.Body.Sun, o), obs = toObs(o);
+    a = [];
+    for (let t = noon; t <= noon + 24 * 3600e3; t += WINDOW_STEP) { const e = sun(t); a.push(A.Horizon(new Date(t), obs, e.ra, e.dec, 'normal').altitude); }
+    sunNights.set(key, a);
+  }
+  return a;
+}
+
 const SUN_LIMIT: Record<string, number> = { mercury: -4, venus: -3, jupiter: -6, mars: -8, saturn: -8, moon: 2, uranus: -15, neptune: -18 };
 const MIN_ALT = 8;
 
@@ -195,7 +239,7 @@ export function visibilityWindows(id: BodyId, o: Observer, from: Date, nights: n
   const obs = toObs(o);
   const out: Window[] = [];
   const sunLimit = SUN_LIMIT[id] ?? -8;
-  const step = 10 * 60e3;
+  const at = trackOf(meta.body, o);
   for (let k = 0; k < nights; k++) {
     const noon = new Date(from); noon.setDate(noon.getDate() + k); noon.setHours(12, 0, 0, 0);
     const t0 = noon.getTime(), t1 = t0 + 24 * 3600e3;
@@ -210,12 +254,11 @@ export function visibilityWindows(id: BodyId, o: Observer, from: Date, nights: n
       out.push({ start: new Date(cur.s), end: new Date(cur.e), peakT: new Date(cur.pk), peakAlt: cur.pa, peakAz: cur.paz, mag: il.mag, when });
       cur = null;
     };
-    for (let t = t0; t <= t1; t += step) {
-      const d = new Date(t);
-      const sAlt = bodyAlt(A.Body.Sun, d, obs);
-      if (sAlt > sunLimit) { flush(); continue; }
-      const eq = A.Equator(meta.body, d, obs, true, true);
-      const hor = A.Horizon(d, obs, eq.ra, eq.dec, 'normal');
+    const sun = sunNight(o, t0);
+    for (let t = t0, i = 0; t <= t1; t += WINDOW_STEP, i++) {
+      if (sun[i] > sunLimit) { flush(); continue; }
+      const eq = at(t);
+      const hor = A.Horizon(new Date(t), obs, eq.ra, eq.dec, 'normal');
       if (hor.altitude >= MIN_ALT) {
         if (!cur) cur = { s: t, e: t, pk: t, pa: hor.altitude, paz: hor.azimuth };
         cur.e = t;
@@ -364,11 +407,18 @@ export function eventsCalendar(o: Observer, from: Date, days: number): AstroEven
   for (const p of naked) pairs.push([A.Body.Moon, p.body, 'moon', p.id, 5]);
   for (let i = 0; i < naked.length; i++) for (let j = i + 1; j < naked.length; j++) pairs.push([naked[i].body, naked[j].body, naked[i].id, naked[j].id, 3]);
   const STEP = 6 * 3600e3;
+  // each body's direction once per step, shared by all the pairs it is in
+  const dirs = new Map<A.Body, A.Vector[]>();
+  for (const b of [A.Body.Moon, ...naked.map((p) => p.body)]) {
+    const v: A.Vector[] = [];
+    for (let t = from.getTime(); t <= end.getTime(); t += STEP) v.push(A.GeoVector(b, new Date(t), true));
+    dirs.set(b, v);
+  }
   for (const [b1, b2, id1, id2, lim] of pairs) {
     let prev2 = Infinity, prev = Infinity, prevT = 0;
-    for (let t = from.getTime(); t <= end.getTime(); t += STEP) {
-      const d = new Date(t);
-      const sep = A.AngleBetween(A.GeoVector(b1, d, true), A.GeoVector(b2, d, true));
+    const v1 = dirs.get(b1)!, v2 = dirs.get(b2)!;
+    for (let t = from.getTime(), i = 0; i < v1.length; t += STEP, i++) {
+      const sep = A.AngleBetween(v1[i], v2[i]);
       if (prev < prev2 && prev <= sep && prev < lim) {
         const n1 = bodyMeta(id1)!.name, n2 = bodyMeta(id2)!.name;
         const elong = A.AngleFromSun(b2, new Date(prevT));

@@ -25,7 +25,7 @@ export function T({ v = 'body', color, style, ...p }: TextProps & { v?: Variant;
     heading: { fontFamily: F.sansSemi, fontSize: 16, lineHeight: 21, letterSpacing: -0.15, color: c.text },
     body: { fontFamily: F.sans, fontSize: 15, lineHeight: 22, color: c.text2 },
     small: { fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: c.text3 },
-    label: { fontFamily: F.monoMedium, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.9, textTransform: 'uppercase', color: c.text3 },
+    label: { fontFamily: F.monoMedium, fontSize: 11, lineHeight: 15, letterSpacing: 0.7, textTransform: 'uppercase', color: c.text3 },
     mono: { fontFamily: F.mono, fontSize: 14, lineHeight: 19, color: c.text, fontVariant: ['tabular-nums'] },
     num: { fontFamily: F.serif, fontSize: 30, lineHeight: 34, color: c.text, fontVariant: ['tabular-nums'] },
   };
@@ -140,7 +140,7 @@ export function Tag({ label, color, solid, icon }: { label: string; color?: stri
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.xs, borderWidth: StyleSheet.hairlineWidth, borderColor: alpha(col, 0.5), backgroundColor: solid ? col : alpha(col, 0.08) }}>
       {icon ? <Ionicons name={icon} size={11} color={solid ? c.bg : col} /> : null}
-      <Text style={{ fontFamily: F.monoMedium, fontSize: 10.5, letterSpacing: 0.6, textTransform: 'uppercase', color: solid ? c.bg : col }}>{label}</Text>
+      <Text style={{ fontFamily: F.monoMedium, fontSize: 11, letterSpacing: 0.5, textTransform: 'uppercase', color: solid ? c.bg : col }}>{label}</Text>
     </View>
   );
 }
@@ -149,8 +149,10 @@ export function Dot({ color, size = 7 }: { color: string; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />;
 }
 
-export function Button({ title, onPress, icon, kind = 'primary', loading, disabled, style, small }: {
+export function Button({ title, onPress, icon, kind = 'primary', loading, disabled, style, small, big }: {
   title: string; onPress: () => void; icon?: IconName; kind?: 'primary' | 'secondary' | 'accent' | 'ghost' | 'danger' | 'glass'; loading?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle>; small?: boolean;
+  /** outdoors: a tall target for cold or gloved hands */
+  big?: boolean;
 }) {
   const { c } = useTheme();
   const glass = kind === 'glass';
@@ -160,10 +162,10 @@ export function Button({ title, onPress, icon, kind = 'primary', loading, disabl
   const inner = (
     <>
       {loading ? <ActivityIndicator color={fg} size="small" /> : icon ? <Ionicons name={icon} size={small ? 15 : 17} color={fg} /> : null}
-      <Text style={{ fontFamily: F.sansSemi, fontSize: small ? 13.5 : 15, color: fg, letterSpacing: -0.1 }}>{title}</Text>
+      <Text style={{ fontFamily: F.sansSemi, fontSize: big ? 17 : small ? 13.5 : 15, color: fg, letterSpacing: -0.1 }}>{title}</Text>
     </>
   );
-  const pad = { paddingVertical: small ? 9 : 13, paddingHorizontal: small ? 14 : 18, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 8 };
+  const pad = { paddingVertical: big ? 20 : small ? 9 : 13, paddingHorizontal: small ? 14 : 18, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 8 };
   return (
     <Squish disabled={disabled || loading} onPress={() => { tap(); onPress(); }} scaleTo={0.95} style={[{ opacity: disabled ? 0.4 : 1 }, style]}>
       {glass ? (

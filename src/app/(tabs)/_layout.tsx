@@ -132,13 +132,13 @@ export default function TabsLayout() {
   const { c } = useTheme();
   const { introDone } = useBoot();
   return (
-    // lazy: false mounts every tab at launch (behind the intro animation) so the first visit to Sky or Map is instant.
-    // freezeOnBlur then stops hidden tabs re-rendering (the tracker ticks every second); it is switched on only once the intro is
-    // done, because a tab frozen at mount would not render at all.
-    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, lazy: false, freezeOnBlur: introDone, sceneStyle: { backgroundColor: c.bg } }}>
+    // Sky is mounted at launch (behind the intro animation) so the first visit is instant. Earth (a whole web page with a map in
+    // it) and Almanac wait for their first visit: most launches never open them. freezeOnBlur stops hidden tabs re-rendering; it
+    // is switched on only once the intro is done, because a tab frozen at mount would not render at all.
+    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: introDone, sceneStyle: { backgroundColor: c.bg } }}>
       {/* five slots, camera exactly in the middle. Map and imagery share the Earth tab; Settings is the gear on Tonight and Almanac */}
       <Tabs.Screen name="index" />
-      <Tabs.Screen name="sky" />
+      <Tabs.Screen name="sky" options={{ lazy: false }} />
       <Tabs.Screen name="camera" />
       <Tabs.Screen name="earth" />
       <Tabs.Screen name="almanac" />

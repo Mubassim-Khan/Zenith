@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { cardinal } from './geo';
 import type { Pass } from './orbit';
 
@@ -20,12 +20,18 @@ export function configureNotifications() {
 
 export const remindersSupported = Platform.OS !== 'web';
 
+/** True when notifications are allowed. Asks the user only while the app is open: a background refresh must not. */
+export async function mayNotify(): Promise<boolean> {
+  if (!remindersSupported) return false;
+  if ((await Notifications.getPermissionsAsync()).granted) return true;
+  return AppState.currentState === 'active' && (await Notifications.requestPermissionsAsync()).granted;
+}
+
 /** Schedule a local notification `minutesBefore` the pass becomes visible. Returns the notification id, or null if not possible. */
 export async function scheduleReminder(p: Pass, minutesBefore: number): Promise<string | null> {
   if (!remindersSupported) return null;
   configureNotifications();
-  const perm = await Notifications.getPermissionsAsync();
-  if (!perm.granted && !(await Notifications.requestPermissionsAsync()).granted) return null;
+  if (!(await mayNotify())) return null;
   const start = p.visFrom ?? p.riseT;
   const at = start - minutesBefore * 60_000;
   if (at <= Date.now() + 5000) return null;
@@ -47,8 +53,7 @@ export async function cancelReminder(id: string) {
 export async function scheduleAt(title: string, body: string, at: Date, minutesBefore: number): Promise<string | null> {
   if (!remindersSupported) return null;
   configureNotifications();
-  const perm = await Notifications.getPermissionsAsync();
-  if (!perm.granted && !(await Notifications.requestPermissionsAsync()).granted) return null;
+  if (!(await mayNotify())) return null;
   const when = at.getTime() - minutesBefore * 60_000;
   if (when <= Date.now() + 5000) return null;
   return Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: 'passes' } });

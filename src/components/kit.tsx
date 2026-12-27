@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
 import { View } from 'react-native';
+import { useNow } from '@/hooks/clock';
 import type { UpcomingEvent } from '@/hooks/tracker';
 import { bodyMeta, type AstroEvent } from '@/lib/astro';
 import { fmtClock, fmtCountdown, fmtDay } from '@/lib/format';
@@ -38,21 +39,26 @@ export function BodyDot({ id, size = 32 }: { id: string; size?: number }) {
   );
 }
 
-/** Live/soon countdown rendered as mono text, or a NOW tag. */
-export function Countdown({ startT, endT, now }: { startT: number; endT?: number; now: number }) {
+/**
+ * Live/soon countdown rendered as mono text, or a NOW tag. It keeps its own time, so a list of passes does not have to redraw
+ * every second for the sake of its numbers; hours away it only shows minutes, and only updates that often.
+ */
+export function Countdown({ startT, endT }: { startT: number; endT?: number }) {
   const { c } = useTheme();
+  const coarse = useNow(15_000);
+  const now = useNow(startT - coarse > 3600e3 + 20_000 ? 15_000 : 1000);
   if (startT <= now && (!endT || endT >= now)) return <Tag label="Now" color={c.good} solid />;
   return <T v="mono" style={{ fontSize: 13 }}>{fmtCountdown((startT - now) / 1000)}</T>;
 }
 
-export function UpcomingRow({ e, now, hour12 }: { e: UpcomingEvent; now: number; hour12: boolean }) {
+export function UpcomingRow({ e, hour12 }: { e: UpcomingEvent; hour12: boolean }) {
   const { c } = useTheme();
   return (
     <Item
       leading={<Glyph kind={e.kind} />}
       title={e.name}
       sub={`${e.detail ? `${e.detail} · ` : ''}${fmtClock(e.startT, hour12)} · ${cardinal(e.startAz)} → ${cardinal(e.endAz)} · peak ${Math.round(e.peakEl)}°${e.visibility === 'daylight' ? ' · daylight' : ''}`}
-      trailing={<Countdown startT={e.startT} endT={e.endT} now={now} />}
+      trailing={<Countdown startT={e.startT} endT={e.endT} />}
       onPress={() => (e.passId ? openPass(e.passId) : openObject(e.id))}
       chevron={false}
     />
@@ -71,6 +77,9 @@ export function Legend({ items }: { items: { color: string; label: string }[] })
 }
 
 export const openEvent = (id: string) => router.push({ pathname: '/event/[id]', params: { id } });
+
+export const openLaunch = (id: string) => router.push({ pathname: '/launch/[id]', params: { id } });
+export const openTransit = (id: string) => router.push({ pathname: '/transit/[id]', params: { id } });
 
 export function EventItem({ e, hour12 }: { e: AstroEvent; hour12: boolean }) {
   const { c } = useTheme();

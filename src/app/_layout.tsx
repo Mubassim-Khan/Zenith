@@ -18,13 +18,21 @@ import { ThemeTransitionProvider } from '@/components/ThemeTransition';
 import { UpdateGate } from '@/components/UpdatePrompt';
 import { markReady, useBoot } from '@/lib/boot';
 import { AstroProvider } from '@/hooks/astro';
+import { ConditionsProvider } from '@/hooks/conditions';
 import { AlertSync } from '@/hooks/useAlertSync';
+import { Dimmer } from '@/components/Dimmer';
+import '@/lib/background';
+import { Broken } from '@/components/Broken';
+import { reportSpeed, sendReports, watchForCrashes } from '@/lib/report';
 import { TrackerProvider, useTracker } from '@/hooks/tracker';
 import { configureNotifications } from '@/lib/reminders';
 import { hydrateSettings, useSettings } from '@/store/settings';
 import { ThemeProvider, useTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+watchForCrashes();
+/** what a screen that fails to draw is replaced with */
+export { Broken as ErrorBoundary };
 // web-only dev noise from a dependency forwarding `collapsable={false}` to the DOM
 LogBox.ignoreLogs(['Received `false` for a non-boolean attribute']);
 
@@ -33,8 +41,8 @@ function Boot({ onDone }: { onDone: () => void }) {
   const t = useTracker();
   const b = useBoot();
   const settings = useSettings();
-  // data loaded AND the Sky and Map tabs ready behind the animation (before onboarding those tabs are not mounted yet)
-  const ready = t.bootReady && (!settings.onboarded || (b.sky && b.map));
+  // data loaded AND the Sky tab ready behind the animation (before onboarding it is not mounted yet)
+  const ready = t.bootReady && (!settings.onboarded || b.sky);
   // what is still being waited on, in the order it usually finishes
   const stage: LaunchStage | undefined = !settings.onboarded ? undefined
     : t.locStatus === 'loading' ? { label: 'Finding where you are' }
@@ -72,6 +80,7 @@ export default function RootLayout() {
   const ready = hydrated && (fontsLoaded || !!fontError);
 
   useEffect(() => { hydrateSettings().then(() => setHydrated(true)); configureNotifications(); }, []);
+  useEffect(() => { if (introDone) { reportSpeed('launch'); const h = setTimeout(sendReports, 15_000); return () => clearTimeout(h); } }, [introDone]);
   useEffect(() => { if (ready) SplashScreen.hideAsync().catch(() => {}); }, [ready]);
   useEffect(() => {
     if (ready && introDone && !settings.onboarded && path !== '/onboarding') router.replace('/onboarding');
@@ -86,12 +95,15 @@ export default function RootLayout() {
         <ThemeProvider>
           <TrackerProvider>
             <AstroProvider>
+              <ConditionsProvider>
               <ThemeTransitionProvider>
               <Shell />
               {!introDone ? <Boot onDone={finishIntro} /> : null}
               <UpdateGate enabled={introDone && settings.onboarded} />
               <AlertSync enabled={introDone && settings.onboarded} />
+              <Dimmer />
               </ThemeTransitionProvider>
+              </ConditionsProvider>
             </AstroProvider>
           </TrackerProvider>
         </ThemeProvider>

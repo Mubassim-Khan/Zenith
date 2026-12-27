@@ -5,13 +5,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View, Share } from 'react-native';
 import { openObject } from '@/components/kit';
 import { useThemeChange } from '@/components/ThemeTransition';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { Button, Chip, Item, Meter, Row, Section, Segmented, Skeleton, SkeletonItem, T, Toggle, tap, type IconName } from '@/components/ui';
 import { ageText } from '@/lib/earth';
+import { DimChips } from '@/components/Dimmer';
+import { API } from '@/lib/api';
+import { clearReports, savedReports } from '@/lib/report';
+import { useNow } from '@/hooks/clock';
 import { useTracker } from '@/hooks/tracker';
+import { DRIVE_KM } from '@/lib/happenings';
 import { OVERHEAD_EL } from '@/lib/alerts';
 import { remindersSupported } from '@/lib/reminders';
 import { classify, SAT_TYPES, typeMeta } from '@/lib/satinfo';
@@ -94,6 +99,14 @@ function Appearance() {
           );
         })}
       </View>
+      <Section>
+        <Item title="Red after dark" sub="Switch the whole app to red while it is dark outside, and back at dawn"
+          trailing={<Toggle label="Red after dark" value={s.redAfterDark} onChange={(v) => setSettings({ redAfterDark: v })} />} />
+        <Box>
+          <T v="small">Extra dimming on red screens, below your phone’s lowest brightness</T>
+          <DimChips />
+        </Box>
+      </Section>
       <T v="small">Red mode keeps your eyes adapted to the dark while observing. It takes about 20 minutes to regain full night vision after bright light.</T>
     </>
   );
@@ -183,10 +196,11 @@ function MapPage() {
       <Section label="What the map shows">
         <Box>
           <Segmented value={s.mapScope} onChange={(v) => setSettings({ mapScope: v })} options={[
-            { value: 'world', label: 'Worldwide', icon: 'globe-outline' }, { value: 'nearby', label: 'Near me', icon: 'navigate-outline' },
+            { value: 'world', label: 'World', icon: 'globe-outline' }, { value: 'nearby', label: 'Near me', icon: 'navigate-outline' }, { value: 'street', label: 'Street 3D', icon: 'business-outline' },
           ]} />
           <T v="small">{s.mapScope === 'world'
             ? 'Every satellite, and every aircraft in the air (about 10,000), wherever they are. Aircraft near you keep full details; the rest come from OpenSky, refreshed every 90 seconds while the map is open. OpenSky allows about 100 worldwide refreshes a day per connection; after that, the map shows only aircraft near you until the next day.'
+            : s.mapScope === 'street' ? 'The streets around you with their buildings standing up, tilted so you can see what blocks your sky. Turn and tilt it with two fingers.'
             : 'Only satellites above your horizon and aircraft within your aircraft range.'}</T>
         </Box>
       </Section>
@@ -234,13 +248,14 @@ function Aircraft() {
 function Notifications() {
   const s = useSettings();
   const t = useTracker();
+  const now = useNow(15_000);
   const { c } = useTheme();
   const [q, setQ] = useState('');
   const toggleWatch = (n: number) => {
     const cur = getSettings().watch;
     setSettings({ watch: cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n] });
   };
-  const minute = Math.floor(t.now / 60000);
+  const minute = Math.floor(now / 60000);
   const nextOf = useMemo(() => {
     const m = new Map<number, number>();
     for (const p of t.passes) if (p.riseT > minute * 60000 && !m.has(p.norad)) m.set(p.norad, p.riseT);
@@ -262,12 +277,23 @@ function Notifications() {
     <>
       {!remindersSupported ? <T v="small" color={c.warn}>Notifications need the Android or iOS app; on the web these choices are saved but nothing is scheduled.</T> : null}
       <Section label="Automatic alerts">
-        <Item title="Evening sky briefing" sub="A note a little before sunset: the Moon, how dark it gets, what is worth stepping out for"
+        <Item title="Evening sky briefing" sub="A note a little before sunset: the best thing to see tonight, when, and which way to look"
           trailing={<Toggle label="Evening sky briefing" value={s.digest} onChange={(v) => setSettings({ digest: v, digestDismissed: true })} />} />
+        {s.digest ? (
+          <Box>
+            <Segmented value={s.digestStyle} onChange={(v) => setSettings({ digestStyle: v })} options={[{ value: 'one', label: 'Just the highlight' }, { value: 'full', label: 'Full list' }]} />
+          </Box>
+        ) : null}
         <Item title="Passing overhead" sub={`Any loaded satellite that climbs above ${OVERHEAD_EL}°, nearly straight up`}
           trailing={<Toggle label="Passing overhead" value={s.alerts.overhead} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, overhead: v } })} />} />
         <Item title="Visible passes" sub="Any pass you can see with your eyes: sunlit satellite, dark sky"
           trailing={<Toggle label="Visible passes" value={s.alerts.visible} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, visible: v } })} />} />
+        <Item title="Skip clouded-out passes" sub="No visible-pass alert when cloud, fog or storms are forecast. Watched satellites still alert, with a note."
+          trailing={<Toggle label="Skip clouded-out passes" value={s.alerts.skipCloudy} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, skipCloudy: v } })} />} />
+        <Item title="Rocket launches" sub="20 minutes before a launch you might see from here. Most places are too far from a launch site to get any."
+          trailing={<Toggle label="Rocket launches" value={s.alerts.launches} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, launches: v } })} />} />
+        <Item title="ISS across the Moon" sub={`Rare: when it crosses the Moon seen from home, or within ${DRIVE_KM} km`}
+          trailing={<Toggle label="ISS across the Moon" value={s.alerts.transits} onChange={(v) => setSettings({ alerts: { ...getSettings().alerts, transits: v } })} />} />
         <Box>
           <T v="small">Notify me this long before a pass starts</T>
           <Row gap={8} style={{ flexWrap: 'wrap' }}>{[2, 5, 10, 15, 30].map((v) => <Chip key={v} label={`${v} min`} active={s.reminderMinutes === v} onPress={() => setSettings({ reminderMinutes: v })} />)}</Row>
@@ -339,8 +365,15 @@ function Units() {
 }
 
 // ---------------------------------------------------------------- data
+const shareReports = async () => {
+  const list = await savedReports();
+  Share.share({ message: list.length ? JSON.stringify(list, null, 1) : 'No reports yet: nothing has gone wrong.' }).catch(() => {});
+};
+
 function Data() {
   const t = useTracker();
+  const s = useSettings();
+  const now = useNow(15_000);
   const { c } = useTheme();
   const [checking, setChecking] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -364,7 +397,7 @@ function Data() {
   const status = sync.busy ? `Downloading orbits · ${sync.done} of ${sync.total} families`
     : predicting ? `Predicting passes over you · ${Math.round(t.passProgress * 100)}%`
     : t.satStatus === 'error' ? t.satError ?? 'Failed'
-    : sync.updatedAt ? `${sync.source === 'network' ? 'Downloaded' : 'Saved copy from'} ${ageText(sync.updatedAt, t.now)} · ${sync.count} satellites · orbit data ${age} old`
+    : sync.updatedAt ? `${sync.source === 'network' ? 'Downloaded' : 'Saved copy from'} ${ageText(sync.updatedAt, now)} · ${sync.count} satellites · orbit data ${age} old`
     : `Orbit data ${age} old`;
   return (
     <>
@@ -381,13 +414,17 @@ function Data() {
           sub={`${t.satSync.updatedAt ? `Orbits saved (${age} old): the sky, passes and your sky log work offline. ` : 'Orbits not saved yet: connect once. '}Aircraft, weather and Earth imagery need a connection.`} />
         <Item icon="cloud-download-outline" title={checking ? 'Checking for updates…' : 'Check for updates'} loading={checking}
           sub={msg ?? (CURRENT_BUILD > 0 ? `You have version ${CURRENT_VERSION}` : 'Development build')} onPress={checkNow} />
+        <Item icon="pulse-outline" iconColor={c.text2} title="Crash and speed reports"
+          sub={s.reports ? (API ? 'On. Sends what broke and how long the app took to start, never where you are.' : 'On. Kept on this phone until you share them; never includes where you are.') : 'Off. Helps fix what breaks. Never includes where you are.'}
+          trailing={<Toggle label="Crash and speed reports" value={s.reports} onChange={(v) => { setSettings({ reports: v }); if (!v) clearReports(); }} />} />
+        {s.reports && !API ? <Item icon="share-outline" iconColor={c.text2} title="Share saved reports" onPress={shareReports} /> : null}
         <Item icon="play-circle-outline" iconColor={c.text2} title="Replay the introduction" onPress={() => { setSettings({ onboarded: false }); router.replace('/onboarding'); }} />
         <Item icon="trash-outline" iconColor={c.bad} title={confirmReset ? 'Tap again to reset everything' : 'Reset all settings'} titleColor={c.bad} chevron={false}
-          sub={confirmReset ? 'Theme, location, satellites, alerts and camera settings go back to their defaults.' : undefined}
+          sub={confirmReset ? 'Theme, location, satellites, alerts and camera settings go back to their defaults. Your sky log is kept.' : undefined}
           onPress={() => { if (!confirmReset) { setConfirmReset(true); return; } setSettings({ ...DEFAULTS, onboarded: true }); setConfirmReset(false); }} />
       </Section>
       <View style={{ padding: space.md, borderRadius: radius.md, backgroundColor: alpha(c.text3.startsWith('#') ? c.text3 : '#888888', 0.08) }}>
-        <T v="small">Satellites: CelesTrak (orbits and SATCAT) · Aircraft: adsb.fi / adsb.lol / OpenSky · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial, distances from SIMBAD · Coastlines: Natural Earth</T>
+        <T v="small">Satellites: CelesTrak (orbits and SATCAT) · Aircraft: adsb.fi / adsb.lol / OpenSky · Crews and launches: The Space Devs (Launch Library 2) · Planets: astronomy-engine · Stars: Hipparcos via d3-celestial, distances from SIMBAD · Coastlines: Natural Earth</T>
       </View>
       {update ? <UpdatePrompt info={update} onClose={() => setUpdate(null)} /> : null}
     </>

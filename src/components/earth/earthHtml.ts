@@ -4,7 +4,6 @@
  * App → page: update({ tiles, fly, me, storms }) / postMessage. Page → app: {type:'ready'} and
  * {type:'view', lat, lon, zoom} after the map stops moving (the app looks up when that spot's photo was taken).
  */
-import { MAPLIBRE_VERSION } from '../map/mapHtml';
 import type { Storm, TileSpec } from '../../lib/earth';
 
 export type EarthState = {
@@ -15,12 +14,11 @@ export type EarthState = {
   storms: Storm[];
 };
 
-export function earthHtml() {
+export function earthHtml(lib: string) {
   return `<!doctype html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin><link rel="preconnect" href="https://server.arcgisonline.com" crossorigin>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js"></script>
+${lib}
 <style>
   html,body,#map{margin:0;height:100%;width:100%;background:#05070B;overflow:hidden}
   .maplibregl-ctrl-attrib{background:rgba(14,13,11,.55)!important;color:rgba(237,233,225,.6)!important;font:10px system-ui}

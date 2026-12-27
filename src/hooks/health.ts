@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useNow } from './clock';
 import { useTracker } from './tracker';
 import { useWeather } from './weather';
 import { useSettings } from '@/store/settings';
@@ -11,6 +12,7 @@ export type Issue = { key: string; level: 'warn' | 'info'; title: string; body: 
  */
 export function useHealth(): Issue[] {
   const t = useTracker();
+  const now = useNow(60_000);
   const s = useSettings();
   const { weather, refresh } = useWeather();
   return useMemo(() => {
@@ -22,7 +24,7 @@ export function useHealth(): Issue[] {
     else if (sats) out.push({ key: 'sats', level: 'warn', title: 'Using saved orbits', body: t.satSync.note ?? t.satError ?? 'The satellite download failed, so the copy on your phone is in use.', retry: t.refresh });
     else if (planes) out.push({ key: 'planes', level: 'info', title: 'Aircraft feed unavailable', body: t.planeError ? `${t.planeError}. Trying again shortly.` : 'Trying again shortly.', retry: t.refresh });
     if (t.epochAgeH > 96 && !sats) out.push({ key: 'old', level: 'warn', title: 'Orbit data is getting old', body: `${(t.epochAgeH / 24).toFixed(1)} days: satellite positions drift. Refresh when you are online.`, retry: t.refresh });
-    if (weather?.stale) out.push({ key: 'wx', level: 'info', title: 'Clouds: old forecast', body: `Saved ${Math.max(1, Math.round((t.now - weather.fetchedAt) / 3600e3))} h ago; it will update when you are back online.`, retry: refresh });
+    if (weather?.stale) out.push({ key: 'wx', level: 'info', title: 'Clouds: old forecast', body: `Saved ${Math.max(1, Math.round((now - weather.fetchedAt) / 3600e3))} h ago; it will update when you are back online.`, retry: refresh });
     return out;
-  }, [t.satStatus, t.satSync.note, t.satError, t.planeStatus, t.planeError, t.locStatus, t.epochAgeH, t.now, t.refresh, s.planesOn, weather, refresh]);
+  }, [t.satStatus, t.satSync.note, t.satError, t.planeStatus, t.planeError, t.locStatus, t.epochAgeH, now, t.refresh, s.planesOn, weather, refresh]);
 }

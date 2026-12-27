@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { useMapLib } from '../map/mapLib';
 import { earthHtml } from './earthHtml';
 import type { EarthMapProps } from './EarthMap';
 
@@ -11,7 +12,9 @@ const WV = WebView as unknown as React.ComponentType<any>;
 export function EarthMap({ state, onView }: EarthMapProps) {
   const ref = useRef<{ injectJavaScript: (js: string) => void } | null>(null);
   const ready = useRef(false);
-  const html = useMemo(() => earthHtml(), []);
+  // one object for the life of the page: a new one would send the whole page across to the native side on every render
+  const lib = useMapLib();
+  const source = useMemo(() => (lib ? { html: earthHtml(lib), baseUrl: 'https://localhost/' } : null), [lib]);
   const json = JSON.stringify(state);
   const view = useRef(onView);
   useEffect(() => { view.current = onView; });
@@ -28,9 +31,9 @@ export function EarthMap({ state, onView }: EarthMapProps) {
 
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: '#05070B' }]}>
-      <WV ref={ref} source={{ html, baseUrl: 'https://localhost/' }} originWhitelist={['*']} onMessage={onMessage}
+      {source ? <WV ref={ref} source={source} originWhitelist={['*']} onMessage={onMessage}
         style={{ flex: 1, backgroundColor: '#05070B' }} javaScriptEnabled domStorageEnabled
-        scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false} />
+        scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false} /> : null}
     </View>
   );
 }

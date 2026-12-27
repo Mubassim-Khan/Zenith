@@ -29,7 +29,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Installed apps offer whatever is published here as an update, so nothing is built until these pass.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
   apk:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 75 # the first build has no caches and compiles React Native's native code from scratch
     # Job-wide, not just on prebuild: Gradle bundles the JavaScript later and re-reads app.config.js, and without

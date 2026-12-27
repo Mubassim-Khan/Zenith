@@ -3,6 +3,7 @@ import { PLANE_MAX_RANGE_KM, PLANE_MIN_EL } from './adsb';
 import type { Night, Window } from './astro';
 import { fmtClock, fmtCountdown } from './format';
 import { cardinal } from './geo';
+import type { Outlook } from './weather';
 
 const height = (el: number) => (el < 20 ? 'low' : el < 55 ? 'halfway up' : 'high');
 
@@ -24,12 +25,14 @@ export function describeWindow(w: Window, hour12: boolean) {
 }
 
 /** Plain-language "can I see it right now?" */
-export function verdict(o: Obj, darkness: 'day' | 'twilight' | 'night', minElev: number): { label: string; tone: 'good' | 'warn' | 'muted'; why: string } {
+export function verdict(o: Obj, darkness: 'day' | 'twilight' | 'night', minElev: number, sky?: Outlook | null): { label: string; tone: 'good' | 'warn' | 'muted'; why: string } {
   if (o.el < 0) return { label: 'Below horizon', tone: 'muted', why: 'It’s on the far side of the Earth from you right now.' };
   if (o.kind === 'sat') {
     if (o.sunlit === false) return { label: 'In Earth’s shadow', tone: 'warn', why: 'No sunlight is reaching it, so there is nothing to reflect.' };
     if (darkness === 'day') return { label: 'Sky too bright', tone: 'warn', why: 'It’s overhead, but daylight drowns it out.' };
     if (o.el < Math.max(minElev, 5)) return { label: 'Low', tone: 'warn', why: 'Close to the horizon; haze and buildings may hide it.' };
+    if (sky?.level === 'storm') return { label: 'Storm risk', tone: 'warn', why: 'It’s up there, but thunderstorms are forecast this hour: stay indoors.' };
+    if (sky?.level === 'hidden') return { label: 'Likely clouded out', tone: 'warn', why: 'It’s up there and sunlit, but the forecast says cloud or fog is in the way.' };
     return { label: 'Visible now', tone: 'good', why: 'Sunlit against a dark sky. Look for a steady star gliding across.' };
   }
   if (o.el < PLANE_MIN_EL) return { label: 'Low', tone: 'warn', why: 'Close to the horizon and hard to pick out.' };

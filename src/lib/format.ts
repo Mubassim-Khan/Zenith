@@ -1,10 +1,15 @@
 export type Units = 'metric' | 'imperial';
 
+// Setting up a formatter costs far more than using it, and a list of passes uses hundreds. Kept per offset from UTC, so a phone
+// that changes time zone (or its clocks) gets a new one.
+const clocks = new Map<string, Intl.DateTimeFormat>();
 export function fmtClock(t: number | Date, hour12: boolean, seconds = false) {
   const d = typeof t === 'number' ? new Date(t) : t;
-  return d.toLocaleTimeString([], {
-    hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, hour12,
-  });
+  if (Number.isNaN(d.getTime())) return 'Invalid Date'; // what toLocaleTimeString says; a formatter would throw
+  const key = `${hour12}${seconds}${new Date().getTimezoneOffset()}`;
+  let f = clocks.get(key);
+  if (!f) clocks.set(key, (f = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, hour12 })));
+  return f.format(d);
 }
 
 export function fmtDay(t: number) {

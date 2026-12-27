@@ -2,13 +2,15 @@ import * as Location from 'expo-location';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { fetchPlanes, planeAt, planeEvent, type RawPlane } from '@/lib/adsb';
-import { KT_TO_KMH, Observer } from '@/lib/geo';
-import {
-  makeCtx, MIN_SUN_DEPRESSION, Pass, periodMinutes, predictPasses, satLook, type SatDef,
-} from '@/lib/orbit';
+import { Observer } from '@/lib/geo';
+import { Pass, periodMinutes, type SatDef } from '@/lib/orbit';
+import { isFresh, loadPasses, savePasses, storeKey, topUp, type Store } from '@/lib/passStore';
 import { classify, typeMeta } from '@/lib/satinfo';
 import { GroupId, loadGroup } from '@/lib/tle';
 import { useSettings } from '@/store/settings';
+import { isBooting } from '@/lib/boot';
+import { reportSpeed } from '@/lib/report';
+import { useNow } from './clock';
 
 export type Obj = {
   kind: 'sat' | 'air';
@@ -47,18 +49,15 @@ export type UpcomingEvent = {
   detail?: string;
 };
 
+/** Everything that changes now and then. What moves every second is in `useLive()`, the time itself in `useNow()`. */
 type TrackerState = {
-  now: number;
   observer: Observer | null;
   locStatus: 'loading' | 'ok' | 'denied' | 'manual';
-  sun: { el: number; az: number };
-  darkness: 'day' | 'twilight' | 'night';
   satStatus: 'loading' | 'ok' | 'error';
   satError: string | null;
   epochAgeH: number;
   /** progress of the latest satellite download (groups done / total), and what came back */
   satSync: SatSync;
-  objects: Obj[];
   passes: Pass[];
   passProgress: number;
   planeStatus: 'off' | 'loading' | 'ok' | 'error';
@@ -91,15 +90,20 @@ export const useTracker = () => {
   return c;
 };
 
+/** what the live positions are computed from (see hooks/live) */
+export type LiveIn = { observer: Observer | null; sats: SatDef[]; satTypes: Map<number, string>; feed: { planes: RawPlane[]; at: number }; planesOn: boolean };
+export const LiveInputs = createContext<LiveIn>({ observer: null, sats: [], satTypes: new Map(), feed: { planes: [], at: 0 }, planesOn: false });
+
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
-/** pass prediction runs in slices this long between yields to the UI... */
+/** pass prediction runs in slices this long between yields to the UI: short, so taps and scrolling stay smooth... */
 const SLICE_MS = 12;
-/** ...and reports its progress no more often than this */
-const PROGRESS_MS = 300;
+/** ...but longer behind the launch animation, where every yield is a whole redraw nobody sees (it runs on the UI thread) */
+const BOOT_SLICE_MS = 60;
+/** progress goes out no more often than this */
+const PROGRESS_MS = 600;
 
 export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const settings = useSettings();
-  const [now, setNow] = useState(Date.now());
   const [gpsObs, setGpsObs] = useState<Observer | null>(null);
   const [locDenied, setLocDenied] = useState(false);
   const [sats, setSats] = useState<SatDef[]>([]);
@@ -142,13 +146,6 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     })();
     return () => { cancelled = true; sub?.remove(); };
   }, [reload, settings.onboarded]);
-
-  // ---- clock
-  useEffect(() => {
-    // no ticking (and so no re-rendering of every screen) while the app is in the background
-    const id = setInterval(() => { if (AppState.currentState !== 'background') setNow(Date.now()); }, 1000);
-    return () => clearInterval(id);
-  }, []);
 
   // ---- orbital elements
   // Debounced: tapping three group chips in a row is one reload, not three. Already-loaded data stays on screen meanwhile.
@@ -197,31 +194,32 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   // ---- passes (background, chunked)
   const obsKey = observer ? `${observer.lat.toFixed(1)},${observer.lon.toFixed(1)}` : '';
-  // Per-satellite pass cache: adding a group only predicts the new satellites; removing one just filters. Recomputed in full
-  // when the place, the elevation cut-off or the hour changes (predictions look 24 h ahead).
-  const passCache = useRef<{ key: string; from: number; by: Map<string, Pass[]> }>({ key: '', from: 0, by: new Map() });
+  // Per satellite and saved on the phone (lib/passStore): adding a group only predicts the new satellites, removing one just
+  // filters, and a launch starts from what the last one worked out. Topped up every hour, because predictions look 24 h ahead.
+  const hour = useNow(3600e3);
+  const store = useRef<Store | null>(null);
   useEffect(() => {
     if (!observer || !sats.length) return;
     let dead = false;
     (async () => {
-      const key = `${obsKey}|${settings.minElev}`;
-      const C = passCache.current;
-      if (C.key !== key || Date.now() - C.from > 3600e3) { C.key = key; C.from = Date.now(); C.by = new Map(); }
+      const key = storeKey(observer, settings.minElev);
+      if (store.current?.key !== key) {
+        const saved = await loadPasses(key);
+        if (dead) return;
+        store.current = saved;
+      }
+      const C = store.current!, at = Date.now();
       const leo = sats.filter((s) => periodMinutes(s.rec) < 225);
-      const todo = leo.filter((s) => !C.by.has(`${s.norad}`));
-      const collect = () => {
-        const out: Pass[] = [];
-        for (const s of leo) out.push(...(C.by.get(`${s.norad}`) ?? []));
-        return out.sort((a, b) => a.riseT - b.riseT);
-      };
+      const collect = () => leo.flatMap((s) => C.by.get(s.norad)?.p ?? []).filter((p) => p.setT > at).sort((a, b) => a.riseT - b.riseT);
+      const todo = leo.filter((s) => !isFresh(C, s, at));
       if (!todo.length) { setPasses(collect()); setPassProgress(1); return; }
       // Time-sliced: work for SLICE_MS, then hand the thread back so taps, tab switches and animations stay responsive.
       // Progress goes out at most every PROGRESS_MS, because every update re-renders everything that reads the tracker.
       let sliceAt = Date.now(), shownAt = 0;
       for (let i = 0; i < todo.length; i++) {
-        try { C.by.set(`${todo[i].norad}`, predictPasses(todo[i], observer, C.from, 24, settings.minElev)); } catch { C.by.set(`${todo[i].norad}`, []); }
+        topUp(C, todo[i], observer, settings.minElev, at);
         const now = Date.now();
-        if (now - sliceAt >= SLICE_MS) {
+        if (now - sliceAt >= (isBooting() ? BOOT_SLICE_MS : SLICE_MS)) {
           if (dead) return;
           if (now - shownAt >= PROGRESS_MS) { setPassProgress((i + 1) / todo.length); shownAt = now; }
           await tick();
@@ -231,10 +229,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       if (dead) return;
       setPasses(collect());
       setPassProgress(1);
+      reportSpeed('passes', Date.now() - at);
+      // satellites that are no longer loaded, and long finished ones, are not carried along for ever
+      for (const [k, v] of C.by) if (v.to < at) C.by.delete(k);
+      savePasses(C);
     })();
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sats, obsKey, settings.minElev]);
+  }, [sats, obsKey, settings.minElev, hour]);
 
   // ---- aircraft feed
   const obsRef = useRef(observer);
@@ -276,35 +278,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   // ---- live objects
   const rawPlanes = useMemo(() => new Map(feed.planes.map((p) => [p.hex, p])), [feed]);
-  const live = useMemo(() => {
-    if (!observer) return { objects: [] as Obj[], sun: { el: -90, az: 0 } };
-    const ctx = makeCtx(new Date(now), observer);
-    const objects: Obj[] = [];
-    for (const s of sats) {
-      const l = satLook(s, ctx);
-      if (!l || l.el < -1) continue;
-      objects.push({
-        kind: 'sat', id: `sat-${s.norad}`, name: s.name, sub: `${satTypes.get(s.norad) ?? 'Satellite'} · NORAD ${s.norad}`, type: satTypes.get(s.norad),
-        az: l.az, el: l.el, rangeKm: l.range, altKm: l.altKm, speedKmh: l.speedKms * 3600,
-        lat: l.lat, lon: l.lon, sunlit: l.sunlit,
-      });
-    }
-    if (settings.planesOn) {
-      for (const p of feed.planes) {
-        const l = planeAt(p, feed.at, now, observer);
-        if (!l || l.onGround) continue;
-        const n = planeAt(p, feed.at, now + 5000, observer);
-        objects.push({
-          kind: 'air', id: `air-${l.id}`, name: l.call, sub: [l.type, l.reg].filter(Boolean).join(' · ') || 'Aircraft',
-          az: l.az, el: l.el, rangeKm: l.rangeKm, altKm: (l.altFt * 0.0003048), speedKmh: l.gsKt * KT_TO_KMH,
-          lat: l.lat, lon: l.lon, track: l.track, vrFpm: l.vrFpm, type: l.type, reg: l.reg, next: n ? { az: n.az, el: n.el } : undefined,
-        });
-      }
-    }
-    return { objects, sun: { el: ctx.sunEl, az: ctx.sunAz } };
-  }, [now, observer, sats, satTypes, feed, settings.planesOn]);
-
-  const darkness: TrackerState['darkness'] = live.sun.el <= MIN_SUN_DEPRESSION ? 'night' : live.sun.el < 0 ? 'twilight' : 'day';
+  const inputs = useMemo<LiveIn>(() => ({ observer, sats, satTypes, feed, planesOn: settings.planesOn }), [observer, sats, satTypes, feed, settings.planesOn]);
 
   // ---- plane windows: computed once per feed refresh (times are absolute, so they stay valid between refreshes)
   const planeEvents = useMemo(() => {
@@ -326,11 +300,13 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     return out;
   }, [feed, observer, settings.planesOn]);
 
-  // ---- merged upcoming events (re-merged every ~3 s)
-  const mergeBucket = Math.floor(now / 3000);
+  // ---- merged upcoming events. Looked at every ~3 s, but the list only changes (and re-renders anyone) when something starts,
+  // ends or comes into view.
+  const beat = useNow(3000);
+  const shown = useRef<{ from: unknown[]; sig: string; list: UpcomingEvent[] }>({ from: [], sig: '', list: [] });
   const events = useMemo(() => {
     if (!observer) return [] as UpcomingEvent[];
-    const t = Math.max(Date.now(), mergeBucket * 3000);
+    const t = Math.max(Date.now(), beat);
     const list: UpcomingEvent[] = [];
     for (const p of passes) {
       if (p.setT < t) continue;
@@ -338,20 +314,21 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       const start = p.visFrom ?? p.riseT;
       list.push({
         key: p.id, kind: 'sat', id: `sat-${p.norad}`, name: p.name, detail: satTypes.get(p.norad),
-        startT: Math.max(start, t), startAz: p.riseAz, startEl: 10,
+        startT: start, startAz: p.riseAz, startEl: 10,
         peakT: p.peakT, peakAz: p.peakAz, peakEl: p.peakEl,
         endT: p.visTo ?? p.setT, endAz: p.setAz,
         visibleNow: start <= t && (p.visTo ?? p.setT) >= t && p.visibility === 'visible',
         passId: p.id, visibility: p.visibility,
       });
     }
-    for (const e of planeEvents) {
-      if (e.endT < t) continue;
-      list.push({ ...e, startT: Math.max(e.startT, t), visibleNow: e.startT <= t && e.endT >= t });
-    }
+    for (const e of planeEvents) if (e.endT >= t) list.push({ ...e, visibleNow: e.startT <= t });
     list.sort((a, b) => a.startT - b.startT);
+    const from = [passes, planeEvents, satTypes], sig = list.map((e) => `${e.key}${e.visibleNow ? '!' : ''}`).join();
+    const S = shown.current;
+    if (S.sig === sig && from.every((x, i) => x === S.from[i])) return S.list;
+    shown.current = { from, sig, list };
     return list;
-  }, [mergeBucket, passes, planeEvents, observer, satTypes]);
+  }, [beat, passes, planeEvents, observer, satTypes]);
 
   // Used by the launch animation. Each wait is skipped when it cannot apply (no location yet chosen, aircraft off, a feed that
   // failed), and before onboarding there is nothing to populate; the animation has its own hard 9 s limit on top of this.
@@ -362,11 +339,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       && (!observer || sats.length === 0 || passProgress >= 1));
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   const value: TrackerState = useMemo(() => ({
-    now, observer, locStatus, sun: live.sun, darkness,
-    satStatus, satError, epochAgeH, satSync, objects: live.objects, passes, passProgress,
+    observer, locStatus,
+    satStatus, satError, epochAgeH, satSync, passes, passProgress,
     planeStatus, planeError, planeFetchedAt: feed.at, planeSource: feed.src, planeCount: feed.planes.length, bootReady,
     events, satDefs, rawPlanes, trails, refresh,
-  }), [now, observer, locStatus, live, darkness, satStatus, satError, epochAgeH, satSync, passes, passProgress,
+  }), [observer, locStatus, satStatus, satError, epochAgeH, satSync, passes, passProgress,
     planeStatus, planeError, feed, events, satDefs, rawPlanes, trails, refresh, bootReady]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={value}><LiveInputs.Provider value={inputs}>{children}</LiveInputs.Provider></Ctx.Provider>;
 }

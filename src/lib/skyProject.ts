@@ -105,10 +105,7 @@ export function buildScene(date: Date, o: Observer, bodies: BodyPos[]): Scene {
   return { stars, consts, mw, messier, bodies: bodies.map((b) => ({ ...b, v: enu(b.az, b.alt) })), eq, lst };
 }
 
-/** Faintest magnitude worth drawing: depends on sky brightness and zoom. */
-/** Faintest naked-eye star by Bortle sky class (1 = pristine dark sky ... 9 = inner city). */
-export const BORTLE_LIMIT = [99, 7.6, 7.1, 6.6, 6.2, 5.6, 5.1, 4.6, 4.1, 3.6];
-
+/** Faintest magnitude worth drawing on a perfect night: depends on sky brightness and zoom. */
 export function limitingMag(sunAlt: number, fov: number) {
   const zoomBoost = Math.max(0, Math.log2(90 / Math.max(5, fov))) * 0.8;
   if (sunAlt > 0) return -1.5; // daytime: only the brightest few

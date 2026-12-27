@@ -6,29 +6,34 @@
  * the page reports taps back ({type:'select', id} | {type:'clear'}).
  */
 import { PLANE_POINTS } from '../../lib/planeShape';
-
-export const MAPLIBRE_VERSION = '5.6.0';
+import { ORBIT_LAYER } from './orbitLayer';
 
 export type MapState = {
   style: 'minimal' | 'satellite' | 'light';
   observer: { lat: number; lon: number } | null;
-  scope: 'world' | 'nearby';
+  /** 'street' = the ground around you, tilted, with buildings standing up */
+  scope: 'world' | 'nearby' | 'street';
+  /** the world as a ball instead of a flat map */
+  globe: boolean;
+  /** on screen: only then does anything move by itself */
+  live: boolean;
+  selSat: string | null;
   objects: { id: string; kind: 'sat' | 'air'; lat: number; lon: number; track: number | null; sel: boolean }[];
-  world: { id: string; lat: number; lon: number; sel: boolean }[];
+  /** every satellite in the world (Worldwide mode): p holds lon, lat, height km at t0 and again dt ms later, for each id */
+  orbits: { t0: number; dt: number; ids: string[]; p: number[] };
   /** aircraft anywhere in the world (Worldwide mode), compact: [icao hex, lat, lon, track°] */
   worldAir: [string, number, number, number][];
   history: { lat: number; lon: number; color: string }[];
-  ahead: { lat: number; lon: number }[];
+  ahead: { lat: number; lon: number; alt?: number }[];
   route: { from: { lat: number; lon: number; code: string }; to: { lat: number; lon: number; code: string }; flown: boolean } | null;
   colors: { accent: string; sat: string; plane: string; ahead: string };
 };
 
-export function mapHtml(bg: string) {
+export function mapHtml(bg: string, lib: string) {
   return `<!doctype html><html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js"></script>
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+${lib}
 <style>
   html,body,#map{margin:0;height:100%;width:100%;background:${bg};overflow:hidden}
   .maplibregl-ctrl-attrib{background:rgba(14,13,11,.55)!important;color:rgba(237,233,225,.55)!important;font:10px system-ui}
@@ -47,10 +52,10 @@ const STYLES = {
       attribution: 'Sentinel-2 cloudless by <a href="https://s2maps.eu">EOX</a> (Copernicus Sentinel data)' } },
     layers: [{ id: 's2', type: 'raster', source: 's2' }] },
 };
-let state = null, styleName = null, centred = false, scopeName = null;
+let state = null, styleName = null, centred = false, viewName = null;
 // Phones report a 3x pixel ratio; rendering the map at 2x is visually identical and ~2x cheaper on the GPU.
 const map = new maplibregl.Map({ container: 'map', style: STYLES.minimal, center: [50, 25], zoom: 3,
-  attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false, maxPitch: 0, renderWorldCopies: false,
+  attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, touchPitch: false, maxPitch: 60, minZoom: 0, renderWorldCopies: false,
   pixelRatio: Math.min(window.devicePixelRatio || 1, 2), refreshExpiredTiles: false, fadeDuration: 0 });
 map.touchZoomRotate.disableRotation();
 
@@ -82,14 +87,60 @@ function gc(a, b, n) {
 const circle = (lat, lon, km) => { const pts = []; for (let i = 0; i <= 64; i++) { const a = i / 64 * 2 * Math.PI;
   pts.push([lon + km / (111.32 * Math.cos(lat * Math.PI / 180)) * Math.sin(a), lat + km / 110.57 * Math.cos(a)]); } return pts; };
 
+${ORBIT_LAYER}
+// ---- the shape of the map: a globe for the world, a flat plan near you, buildings at street level
+let round = null, street = null, shapedStyle = null;
+// where to look once the shape is right: a flat map cannot be centred far from the equator when it is this small, so the globe comes first
+let aim = null;
+const camera = () => {
+  const o = state.observer, c = map.getCenter(), at = o ? [o.lon, o.lat] : [c.lng, c.lat], el = map.getContainer();
+  if (state.scope === 'street') return { center: at, zoom: 15.6, pitch: 58, bearing: 0 };
+  if (state.scope === 'nearby') return { center: at, zoom: 6, pitch: 0, bearing: 0 };
+  // the whole globe in view, with room around it for the satellites
+  const z = Math.log2(0.42 * Math.min(el.clientWidth || 400, el.clientHeight || 700) * 2 * Math.PI * Math.cos(at[1] * Math.PI / 180) / 512);
+  return { center: at, zoom: state.globe ? z : 1.6, pitch: 0, bearing: 0 };
+};
+function look(gently) {
+  if (!aim) return;
+  const c = aim; aim = null;
+  // from space to the street is a long way: jump, rather than load every tile in between
+  if (gently && Math.abs(c.zoom - map.getZoom()) < 5) map.easeTo(Object.assign(c, { duration: 700 })); else map.jumpTo(c);
+}
+function shape() {
+  if (!state || !map.getSource('objects')) return;
+  const ball = state.scope === 'world' && state.globe, st = state.scope === 'street';
+  if (shapedStyle === styleName && ball === round && st === street) { look(true); return; }
+  const paper = styleName === 'light', same = shapedStyle === styleName && ball === round;
+  shapedStyle = styleName; round = ball; street = st;
+  map.setProjection({ type: ball ? 'globe' : 'mercator' });
+  look(same);
+  map.setSky(ball ? { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.7, 4, 0.5, 6, 0] }
+    : { 'atmosphere-blend': 0, 'sky-color': paper ? '#C9D6E2' : '#0A0E18', 'horizon-color': paper ? '#EFEBE3' : '#1C2130', 'fog-color': paper ? '#EFEBE3' : '#12141B', 'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.75 });
+  // at street level the 45 km ring around you is just a tint over everything
+  map.setLayoutProperty('me-area', 'visibility', st ? 'none' : 'visible');
+  if (map.getLayer('ahead')) map.setPaintProperty('ahead', 'line-opacity', ball ? 0.35 : 1);
+  if (st) { map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); map.touchPitch.enable(); }
+  else { map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); }
+  // buildings only exist while they are wanted, and only in tiles close enough to tell them apart
+  if (st && !map.getLayer('buildings')) {
+    let src = Object.keys(map.getStyle().sources).find((k) => k === 'openmaptiles');
+    if (!src) { src = 'osm'; if (!map.getSource(src)) map.addSource(src, { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }); }
+    const h = ['coalesce', ['get', 'render_height'], 6];
+    map.addLayer({ id: 'buildings', type: 'fill-extrusion', source: src, 'source-layer': 'building', minzoom: 14, filter: ['!=', ['get', 'hide_3d'], true], paint: {
+      'fill-extrusion-color': paper ? ['interpolate', ['linear'], h, 0, '#E4DFD5', 60, '#CFC7B8'] : ['interpolate', ['linear'], h, 0, '#2B2A2B', 60, '#4A4540'],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, h], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.92 } }, 'me-area');
+  } else if (!st && map.getLayer('buildings')) map.removeLayer('buildings');
+}
+
 let readySent = false;
+let styled = false; // the style's own layers are in (its tiles may still be on their way)
 let building = false; // addSource() fires 'styledata' synchronously, which would re-enter this function half-built
 function ensureLayers() {
-  if (building || !state || !map.isStyleLoaded() || map.getSource('objects')) return;
+  if (building || !state || !styled || map.getSource('objects')) return;
   building = true;
   try { addLayers(); } finally { building = false; }
-  dirty = { me: true, objects: true, world: true, worldAir: true, history: true, ahead: true, route: true };
-  render();
+  dirty = { me: true, objects: true, worldAir: true, history: true, ahead: true, route: true };
+  shape(); render(); flatOrbits();
   // the page is loaded, the style is in and our layers are built: the app waits for this (not for every tile, which keep
   // arriving in the background) before it leaves its launch screen
   if (!readySent) { readySent = true; send({ type: 'idle' }); }
@@ -111,26 +162,27 @@ function addLayers() {
   map.addLayer({ id: 'route-ahead', type: 'line', source: 'route', filter: ['==', ['get', 'k'], 'ahead'], paint: { 'line-color': C.accent, 'line-width': 2, 'line-opacity': 0.9, 'line-dasharray': [2, 2] } });
   map.addLayer({ id: 'ahead', type: 'line', source: 'ahead', paint: { 'line-color': C.ahead, 'line-width': 1.5, 'line-dasharray': [2, 3] } });
   map.addLayer({ id: 'history', type: 'line', source: 'history', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3 } });
-  map.addLayer({ id: 'world-sats', type: 'circle', source: 'world',
+  map.addLayer(orbitLayer());
+  if (!orbitsOk) map.addLayer({ id: 'world-sats', type: 'circle', source: 'world',
     paint: { 'circle-color': C.sat, 'circle-opacity': 0.9, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['case', ['get', 'sel'], 7, 2.2], 4, ['case', ['get', 'sel'], 7, 3.5], 7, ['case', ['get', 'sel'], 7, 4.5]],
       'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 0.6], 'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.55)'] } });
   // the world's aircraft: small and slightly faded, under the ones near you (which carry full details)
-  map.addLayer({ id: 'world-planes', type: 'symbol', source: 'worldair',
-    layout: { 'icon-image': 'air-world', 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, 0.3, 4, 0.45, 7, 0.62], 'icon-rotate': ['get', 'track'],
+  if (!orbitsOk) map.addLayer({ id: 'world-planes', type: 'symbol', source: 'worldair',
+    layout: { 'icon-image': 'air-world', 'icon-size': ['interpolate', ['linear'], ['zoom'], 0, 0.12, 1.5, 0.2, 4, 0.45, 7, 0.62], 'icon-rotate': ['get', 'track'],
       'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
-    paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.75, 5, 0.95] } });
+    paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 2, 0.75, 5, 0.95] } });
   map.addLayer({ id: 'sats', type: 'circle', source: 'objects', filter: ['==', ['get', 'kind'], 'sat'],
     paint: { 'circle-color': C.sat, 'circle-radius': ['case', ['get', 'sel'], 7, 4.5], 'circle-stroke-width': ['case', ['get', 'sel'], 2.5, 1.2],
       'circle-stroke-color': ['case', ['get', 'sel'], C.accent, 'rgba(0,0,0,0.6)'] } });
   map.addLayer({ id: 'planes', type: 'symbol', source: 'objects', filter: ['==', ['get', 'kind'], 'air'],
-    layout: { 'icon-image': ['case', ['get', 'sel'], 'air-sel', 'air'], 'icon-size': ['case', ['get', 'sel'], 0.95, 0.72],
+    layout: { 'icon-image': ['case', ['get', 'sel'], 'air-sel', 'air'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 1, ['case', ['get', 'sel'], 0.95, 0.24], 4, ['case', ['get', 'sel'], 0.95, 0.72]],
       'icon-rotate': ['get', 'track'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', '$type', 'Point'],
     paint: { 'circle-color': C.accent, 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
 }
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 // The app sends only the parts that changed ({objects}, {history}, ...); each part maps to one GeoJSON source.
-let dirty = { me: true, objects: true, world: true, worldAir: true, history: true, ahead: true, route: true };
+let dirty = { me: true, objects: true, worldAir: true, history: true, ahead: true, route: true };
 let aptMarkers = [], aptKey = '';
 function render() {
   if (!state || !map.getSource('objects')) return;
@@ -140,9 +192,8 @@ function render() {
     { type: 'Feature', geometry: { type: 'Polygon', coordinates: [circle(o.lat, o.lon, 45)] } }] : [] });
   if (dirty.objects) map.getSource('objects').setData({ type: 'FeatureCollection', features: state.objects.map((x) => ({ type: 'Feature',
     properties: { id: x.id, kind: x.kind, track: x.track || 0, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
-  if (dirty.world) map.getSource('world').setData({ type: 'FeatureCollection', features: (state.world || []).map((x) => ({ type: 'Feature',
-    properties: { id: x.id, sel: x.sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) });
-  if (dirty.worldAir) map.getSource('worldair').setData({ type: 'FeatureCollection', features: (state.worldAir || []).map((x) => ({ type: 'Feature',
+  if (dirty.worldAir && orbitsOk) setAir(state.worldAir || []);
+  else if (dirty.worldAir) map.getSource('worldair').setData({ type: 'FeatureCollection', features: (state.worldAir || []).map((x) => ({ type: 'Feature',
     properties: { id: 'air-' + x[0], track: x[3] }, geometry: { type: 'Point', coordinates: [x[2], x[1]] } })) });
   if (dirty.history) {
     const h = state.history, segs = [];
@@ -168,36 +219,34 @@ function render() {
     }
     map.getSource('route').setData({ type: 'FeatureCollection', features: feats });
   }
-  dirty = { me: false, objects: false, world: false, worldAir: false, history: false, ahead: false, route: false };
+  dirty = { me: false, objects: false, worldAir: false, history: false, ahead: false, route: false };
 }
 window.update = (s) => {
   const p = typeof s === 'string' ? JSON.parse(s) : s;
-  state = Object.assign(state || { style: 'minimal', scope: 'nearby', observer: null, objects: [], world: [], worldAir: [], history: [], ahead: [], route: null, colors: p.colors }, p);
+  state = Object.assign(state || { style: 'minimal', scope: 'nearby', observer: null, globe: false, live: true, selSat: null, objects: [], worldAir: [], history: [], ahead: [], route: null, colors: p.colors }, p);
   if ('observer' in p) dirty.me = true;
   if ('objects' in p) dirty.objects = true;
-  if ('world' in p) dirty.world = true;
+  if ('orbits' in p) { delete state.orbits; setOrbits(p.orbits); }
+  if ('ahead' in p) setTrack(state.ahead);
   if ('worldAir' in p) dirty.worldAir = true;
   if ('history' in p) dirty.history = true;
   if ('ahead' in p) dirty.ahead = true;
   if ('route' in p) dirty.route = true;
-  if ('style' in p && state.style !== styleName) { styleName = state.style; if (map.getSource('objects') || styleName !== 'minimal') map.setStyle(STYLES[styleName]); }
-  if (!centred && state.observer) { centred = true; scopeName = state.scope; map.jumpTo({ center: [state.observer.lon, state.observer.lat], zoom: state.scope === 'world' ? 1.6 : 6 }); }
-  else if (centred && state.scope !== scopeName) {
-    scopeName = state.scope;
-    const c = state.observer ? [state.observer.lon, state.observer.lat] : map.getCenter();
-    map.easeTo({ center: c, zoom: state.scope === 'world' ? 1.6 : 6, duration: 700 });
-  }
-  ensureLayers(); render();
+  if ('style' in p && state.style !== styleName) { styleName = state.style; if (map.getSource('objects') || styleName !== 'minimal') { if (centred && !aim) aim = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }; styled = false; map.setStyle(STYLES[styleName], { diff: false }); } }
+  // the camera moves only when another view is chosen; after that it is yours, whatever else the app sends
+  const viewNow = state.scope === 'world' && state.globe ? 'globe' : state.scope;
+  if (!centred && state.observer) { centred = true; viewName = viewNow; aim = camera(); if (viewNow !== 'globe') map.jumpTo(aim); }
+  else if (centred && viewNow !== viewName) { viewName = viewNow; aim = camera(); }
+  ensureLayers(); shape(); render();
 };
-map.on('styledata', () => ensureLayers());
-// isStyleLoaded() is false while tiles stream in, so the first styledata can arrive too early: retry once the map settles
-map.on('load', () => ensureLayers());
-map.on('idle', () => { if (!map.getSource('objects')) ensureLayers(); });
+// not isStyleLoaded(): that waits for every tile, so on a slow connection nothing of ours would show for a long time
+map.on('style.load', () => { styled = true; ensureLayers(); });
 map.on('click', (e) => {
   const f = map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['planes', 'sats', 'world-sats', 'world-planes'].filter((l) => map.getLayer(l)) });
-  send(f.length ? { type: 'select', id: f[0].properties.id } : { type: 'clear' });
+  const id = (f.length && f[0].layer.id === 'planes' ? f[0].properties.id : null) || orbitAt(e.point) || (f.length ? f[0].properties.id : null);
+  send(id ? { type: 'select', id } : { type: 'clear' });
 });
-window.addEventListener('message', (e) => { try { const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; if (d && (d.objects || d.worldAir)) window.update(d); } catch (_) {} });
+window.addEventListener('message', (e) => { try { const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; if (d && (d.objects || d.worldAir || d.orbits)) window.update(d); } catch (_) {} });
 send({ type: 'ready' });
 </script></body></html>`;
 }

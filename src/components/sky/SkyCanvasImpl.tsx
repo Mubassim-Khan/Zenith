@@ -5,7 +5,7 @@ import React, { useMemo } from 'react';
 import type { Obj } from '@/hooks/tracker';
 import { cardinal8, D2R } from '@/lib/geo';
 import { PLANE_POINTS } from '@/lib/planeShape';
-import { BORTLE_LIMIT, enu, limitingMag, makeProjector, type Scene, type Vec, type View } from '@/lib/skyProject';
+import { enu, limitingMag, makeProjector, type Scene, type Vec, type View } from '@/lib/skyProject';
 import { DEFAULT_SKY, type Settings } from '@/store/settings';
 import type { Mode, Palette } from '@/theme';
 
@@ -18,6 +18,8 @@ export type SkyCanvasProps = {
   layers: Settings['layers'];
   /** Stellarium-style viewing options (atmosphere, ground, labels, grids, star density, light pollution) */
   opts?: Settings['sky'];
+  /** faintest star visible to the eye here and now (light index); null = a perfect dark sky */
+  faintest?: number | null;
   c: Palette;
   mode: Mode;
   /** AR overlay: no sky gradient, no ground fill */
@@ -47,7 +49,7 @@ export default function SkyCanvasImpl(props: SkyCanvasProps) {
   const { view } = props;
   const picture = useMemo(() => createPicture((canvas) => draw(canvas, props, sans, mono), { width: view.w, height: view.h }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.view, props.scene, props.sunAlt, props.objects, props.selectedId, props.layers, props.opts, props.mode, props.transparent, props.trail, props.moving, sans, mono]);
+    [props.view, props.scene, props.sunAlt, props.objects, props.selectedId, props.layers, props.opts, props.faintest, props.mode, props.transparent, props.trail, props.moving, sans, mono]);
   return (
     <Canvas style={{ width: view.w, height: view.h }}>
       <Picture picture={picture} />
@@ -81,7 +83,7 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   const dark = sunAlt < -8;
 
   // ---- Milky Way
-  if (layers.milkyWay && dark && !moving) {
+  if (layers.milkyWay && dark && !moving && (P.faintest == null || P.faintest >= 5.4)) {
     const mwP = paint();
     mwP.setColor(col(red ? c.star : '#C8D4FF', transparent ? 0.03 : 0.045));
     for (const level of scene.mw) {
@@ -150,7 +152,8 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   // separate drawCircle calls across the JS↔native bridge. That is the difference between ~15 ms and ~3 ms per frame.
   if (layers.stars) {
     let lim = limitingMag(sunAlt, view.fov) + SO.starDensity;
-    if (SO.bortle > 0) lim = Math.min(lim, BORTLE_LIMIT[SO.bortle] + Math.max(0, Math.log2(90 / Math.max(5, view.fov))) * 0.8);
+    // zooming in is like raising binoculars: it reaches fainter stars from the same place
+    if (P.faintest != null) lim = Math.min(lim, P.faintest + SO.starDensity + Math.max(0, Math.log2(90 / Math.max(5, view.fov))) * 0.8);
     lim -= moving ? 0.7 : 0;
     const buckets = new Map<string, { color: string; r: number; a: number; pts: { x: number; y: number }[] }>();
     const glow = paint(); glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 3.5, false));
@@ -194,6 +197,8 @@ function draw(cv: SkCanvas, P: SkyCanvasProps, sans: SkFont | null, mono: SkFont
   if (layers.planets) {
     for (const b of scene.bodies) {
       if (b.alt < -1) continue;
+      // Uranus and Neptune need a dark sky (or binoculars), so they fade out with the stars in "My sky"
+      if (P.faintest != null && b.mag > Math.max(P.faintest, 1) && b.id !== 'moon' && b.id !== 'sun') continue;
       const q = pr.p(b.v);
       if (!onScreen(q, 20)) continue;
       const color = red ? c.star : b.color;

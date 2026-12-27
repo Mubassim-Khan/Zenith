@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as sat from 'satellite.js';
+import { fetchFor, fromServer } from './api';
 import type { SatDef } from './orbit';
 
 export type GroupId = 'stations' | 'visual' | 'weather' | 'gps-ops' | 'amateur' | 'science';
@@ -71,7 +72,7 @@ async function loadGroupUncached(group: GroupId, force: boolean): Promise<GroupD
     return { sats, fetchedAt: cached.t, epochAgeH: epochAgeH(sats), source: 'cache' };
   }
   try {
-    const res = await fetch(url(group));
+    const res = (await fromServer(`/v1/tle/${group}`)) ?? (await fetchFor(url(group), 20_000));
     if (!res.ok) throw new Error(`CelesTrak responded ${res.status}`);
     const text = await res.text();
     const sats = parseTle(text, group);

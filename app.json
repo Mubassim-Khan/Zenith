@@ -66,6 +66,28 @@
           "imageWidth": 200,
           "resizeMode": "contain"
         }
+      ],
+      "expo-background-task",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "TonightWidget",
+              "displayName": "Tonight",
+              "description": "Is tonight worth going out for?",
+              "ios": null,
+              "android": {
+                "minWidth": 180,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/TonightWidget.android.tsx"
+              }
+            }
+          ]
+        }
       ]
     ],
     "scheme": "zenith",

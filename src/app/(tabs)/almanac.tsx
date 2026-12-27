@@ -2,8 +2,10 @@ import React, { Activity, useMemo, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { BodyDot, Countdown, EventItem, Glyph, openBody, openPass } from '@/components/kit';
+import { SpaceSection } from '@/components/SpaceRows';
 import { Chip, Empty, Header, Item, Loading, Row, Screen, Section, T, Tabs, SettingsButton } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
+import { useNow } from '@/hooks/clock';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta, CONSTELLATIONS, fixedObjectVisibility, NAMED_STARS, PLANETS, type BodyId } from '@/lib/astro';
 import { describeWindow } from '@/lib/describe';
@@ -55,6 +57,7 @@ export default function Almanac() {
 function Planets() {
   const a = useAstro();
   const t = useTracker();
+  const now = useNow(60_000);
   const s = useSettings();
   const { c } = useTheme();
   if (!t.observer) return <Empty icon="location-outline" title="No location" body="Set your location to see planet times." />;
@@ -71,7 +74,7 @@ function Planets() {
             ? `${fmtDay(w.start.getTime())} · ${describeWindow(w, s.hour12)}`
             : r ? (r.window ? `${r.reason} Back ${fmtDay(r.window.start.getTime())} · ${describeWindow(r.window, s.hour12)}` : r.reason)
             : a.ready ? 'Not visible in the next month.' : 'Calculating…';
-          const upNow = live && live.alt > 8 && a.night && t.now > (a.night.civilDusk?.getTime() ?? Infinity) && t.now < (a.night.civilDawn?.getTime() ?? 0);
+          const upNow = live && live.alt > 8 && a.night && now > (a.night.civilDusk?.getTime() ?? Infinity) && now < (a.night.civilDawn?.getTime() ?? 0);
           return (
             <Item key={id} leading={<BodyDot id={id} />} title={meta.name} sub={sub}
               trailing={upNow ? <T v="label" color={c.good}>Up now</T> : <T v="mono" style={{ fontSize: 12 }}>{live ? `${live.mag.toFixed(1)}m` : ''}</T>}
@@ -123,11 +126,12 @@ function Stars() {
 
 function Sats() {
   const t = useTracker();
+  const now = useNow(60_000);
   const s = useSettings();
   const { c } = useTheme();
   const [visibleOnly, setVisibleOnly] = useState(true);
   const satKind = (norad: number) => { const d = t.satDefs.get(norad); return d ? typeMeta(classify(d.name, d.group)).one : 'Satellite'; };
-  const list = useMemo(() => t.passes.filter((p) => p.setT >= t.now && (!visibleOnly || p.visibility === 'visible')).slice(0, 80), [t.passes, t.now, visibleOnly]);
+  const list = useMemo(() => t.passes.filter((p) => p.setT >= now && (!visibleOnly || p.visibility === 'visible')).slice(0, 80), [t.passes, now, visibleOnly]);
   const groups = useMemo(() => {
     const m = new Map<string, typeof list>();
     list.forEach((p) => { const k = fmtDay(p.riseT); m.set(k, [...(m.get(k) ?? []), p]); });
@@ -147,7 +151,7 @@ function Sats() {
           {ps.map((p) => (
             <Item key={p.id} leading={<Glyph kind="sat" color={tone[p.visibility]} />} title={p.name}
               sub={`${satKind(p.norad)} · ${fmtClock(p.riseT, s.hour12)} · ${cardinal(p.riseAz)} → ${cardinal(p.setAz)} · peak ${Math.round(p.peakEl)}° · ${visibilityLabel[p.visibility]} · ${'★'.repeat(passQuality(p))}`}
-              trailing={<Countdown startT={p.riseT} endT={p.setT} now={t.now} />} onPress={() => openPass(p.id)} chevron={false} />
+              trailing={<Countdown startT={p.riseT} endT={p.setT} />} onPress={() => openPass(p.id)} chevron={false} />
           ))}
         </Section>
       ))}
@@ -157,6 +161,7 @@ function Sats() {
 
 function Events() {
   const a = useAstro();
+  const { observer } = useTracker();
   const s = useSettings();
   const groups = useMemo(() => {
     const m = new Map<string, typeof a.calendar>();
@@ -166,6 +171,7 @@ function Events() {
   if (!a.ready) return <Loading label="Building the calendar…" />;
   return (
     <View style={{ gap: space.xl }}>
+      <SpaceSection observer={observer} />
       {groups.map(([month, evs]) => (
         <Section key={month} label={month}>
           {evs.map((e) => <EventItem key={e.id} e={e} hour12={s.hour12} />)}

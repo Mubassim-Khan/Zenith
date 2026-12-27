@@ -9,6 +9,7 @@ import { Glass, GlassIcon, Squish } from '@/components/glass';
 import { Marquee } from '@/components/Marquee';
 import { Skeleton, tap, type IconName } from '@/components/ui';
 import { FoldButton, ModeSwitch } from '@/components/views/ModeSwitch';
+import { useNow } from '@/hooks/clock';
 import { useTracker } from '@/hooks/tracker';
 import {
   activeStorms, ageText, DAILY_TRUE, EARTH_LAYERS, GEO, geoLayerFor, HLS, HLS_DAYS, latestTime, layerMeta, layersNeeded, photoInfo, searchPlaces, stepTime, tilesFor,
@@ -30,6 +31,7 @@ const fmtTime = (ms: number, h12: boolean) => new Date(ms).toLocaleTimeString([]
 export function EarthView() {
   const s = useSettings();
   const t = useTracker();
+  const now = useNow(60_000);
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const layer = s.earthLayer;
@@ -155,7 +157,7 @@ export function EarthView() {
   const liveTimes = meta.cadence === 'live'
     ? GEO.map((g) => {
       const vis = times[g.visible.layer];
-      const l = geoLayerFor(g, layer === 'infrared' ? 'infrared' : 'live', vis ? Date.parse(vis) : t.now);
+      const l = geoLayerFor(g, layer === 'infrared' ? 'infrared' : 'live', vis ? Date.parse(vis) : now);
       return { g, t: times[l.layer], ir: layer === 'live' && l === g.infrared };
     }).filter((x) => x.t) as { g: typeof GEO[number]; t: string; ir: boolean }[]
     : [];

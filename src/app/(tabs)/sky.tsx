@@ -10,8 +10,12 @@ import { SkyCanvas } from '@/components/sky/SkyCanvas';
 import { ViewFilter } from '@/components/ViewFilter';
 import { Button, Row, T, Tag, tap } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
+import { useConditions } from '@/hooks/conditions';
+import { faintestStar, lightWord } from '@/lib/skylight';
+import { hourAt } from '@/lib/weather';
 import { markReady } from '@/lib/boot';
 import { useOrientation } from '@/hooks/orientation';
+import { useLive } from '@/hooks/live';
 import { useTracker, type Obj } from '@/hooks/tracker';
 import { useTrail } from '@/hooks/useTrail';
 import { bodyPositions, brightnessWord, CONSTELLATIONS, STARS } from '@/lib/astro';
@@ -40,6 +44,7 @@ const LAYERS: { key: keyof ReturnType<typeof useSettings>['layers']; label: stri
 
 export default function Sky() {
   const t = useTracker();
+  const lv = useLive();
   const a = useAstro();
   const s = useSettings();
   const { c, mode } = useTheme();
@@ -57,17 +62,25 @@ export default function Sky() {
   const flipLayer = (k: keyof ReturnType<typeof useSettings>['layers']) => { const l = getSettings().layers; setSettings({ layers: { ...l, [k]: !l[k] } }); };
 
   // live clock + time travel
-  const when = useMemo(() => new Date(t.now + offset * 60e3), [t.now, offset]);
+  const when = useMemo(() => new Date(lv.now + offset * 60e3), [lv.now, offset]);
   const live = offset === 0;
   const bodies = useMemo(() => (t.observer ? (live ? a.bodies : bodyPositions(when, t.observer)) : []), [live, a.bodies, when, t.observer]);
   const sunAlt = bodies.find((b) => b.id === 'sun')?.alt ?? -30;
+  // what the eye could really see from here at the time shown (light pollution, twilight, Moon, haze)
+  const { weather, bortle, bortleSource } = useConditions();
+  const faintest = useMemo(() => {
+    if (!s.sky.real || !bodies.length) return null;
+    const moon = bodies.find((b) => b.id === 'moon');
+    return faintestStar({ bortle, sunAlt: s.sky.atmosphere ? sunAlt : -30, moonAlt: moon?.alt ?? -10, moonIllum: moon?.illum ?? 0, aod: hourAt(weather, when.getTime())?.aod });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.sky.real, s.sky.atmosphere, bodies, bortle, weather]);
   const scene = useMemo(() => (t.observer ? buildScene(when, t.observer, bodies) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [Math.floor(when.getTime() / 20000), t.observer?.lat, t.observer?.lon, bodies]);
 
   // satellites follow the scrubbed time; aircraft are live only
   const objects = useMemo(() => {
-    if (live || !t.observer) return t.objects;
+    if (live || !t.observer) return lv.objects;
     const ctx = makeCtx(when, t.observer);
     const out: Obj[] = [];
     for (const d of t.satDefs.values()) {
@@ -75,7 +88,7 @@ export default function Sky() {
       if (l && l.el > -1) out.push({ kind: 'sat', id: `sat-${d.norad}`, name: d.name, sub: `NORAD ${d.norad}`, az: l.az, el: l.el, rangeKm: l.range, altKm: l.altKm, speedKmh: l.speedKms * 3600, lat: l.lat, lon: l.lon, sunlit: l.sunlit });
     }
     return out;
-  }, [live, t.objects, t.observer, when, t.satDefs]);
+  }, [live, lv.objects, t.observer, when, t.satDefs]);
 
   // The view lives in a ref and is flushed to React at most once per frame, so a burst of touch events costs one render.
   const viewRef = useRef(view);
@@ -199,7 +212,7 @@ export default function Sky() {
       <View accessible accessibilityLabel={`Interactive sky chart. ${objects.length} satellites and aircraft above the horizon. The Sun is ${Math.abs(Math.round(sunAlt))} degrees ${sunAlt >= 0 ? 'above' : 'below'} the horizon. Drag to look around, pinch to zoom.`} style={{ position: 'absolute', width: 1, height: 1 }} />
       <GestureDetector gesture={gesture}>
         <View style={{ width, height: H }}>
-          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} c={c} mode={mode} trail={trail.sky} moving={moving} />
+          <SkyCanvas view={skyView} scene={scene} sunAlt={sunAlt} objects={objects} selectedId={selectedId} layers={s.layers} opts={s.sky} faintest={faintest} c={c} mode={mode} trail={trail.sky} moving={moving} />
         </View>
       </GestureDetector>
 
@@ -222,6 +235,10 @@ export default function Sky() {
         <View style={{ marginTop: 12 }}>
           <ViewFilter red={mode === 'red'} counts={counts} />
         </View>
+        <Row gap={8} style={{ paddingHorizontal: space.lg, marginTop: 8 }}>
+          <Toggle label={s.sky.real ? 'My sky' : 'Perfect sky'} icon={s.sky.real ? 'eye-outline' : 'sparkles-outline'} on={s.sky.real} accent={c.accent} onPress={() => setSky({ real: !s.sky.real })} />
+          <Text style={[styles.sub, { flex: 1, marginTop: 0, color: 'rgba(237,233,225,0.72)' }]}>{faintest == null ? 'Every star, as from a dark desert' : `${lightWord(faintest).title} · ${faintest > 0 ? `stars to mag ${faintest.toFixed(1)}` : 'no stars yet'}${bortle ? ` · Bortle ${bortle}` : ''}`}</Text>
+        </Row>
         {gyro && o.mode === 'touch' ? <Text style={[styles.sub, { color: c.warn, paddingHorizontal: space.lg, marginTop: 6 }]}>No motion sensor is answering. Drag to look around; it switches back as soon as the sensors wake.</Text> : null}
         {gyro && o.mode === 'starting' ? <Text style={[styles.sub, { color: 'rgba(237,233,225,0.6)', paddingHorizontal: space.lg, marginTop: 6 }]}>Waking the motion sensors…</Text> : null}
         {showLayers ? (
@@ -247,7 +264,7 @@ export default function Sky() {
                 <Stepper label="Star density" value={`${s.sky.starDensity > 0 ? '+' : ''}${s.sky.starDensity.toFixed(1)} mag`}
                   onMinus={() => setSky({ starDensity: Math.max(-2, +(getSettings().sky.starDensity - 0.5).toFixed(1)) })}
                   onPlus={() => setSky({ starDensity: Math.min(2, +(getSettings().sky.starDensity + 0.5).toFixed(1)) })} />
-                <Stepper label="Light pollution" value={s.sky.bortle === 0 ? 'Off' : `Bortle ${s.sky.bortle}`}
+                <Stepper label="Light pollution" value={s.sky.bortle === 0 ? `Auto${bortleSource === 'estimate' ? ` · ${bortle}` : ''}` : `Bortle ${s.sky.bortle}`}
                   onMinus={() => setSky({ bortle: Math.max(0, getSettings().sky.bortle - 1) })} onPlus={() => setSky({ bortle: Math.min(9, getSettings().sky.bortle + 1) })} />
               </Section>
             </ScrollView>
@@ -264,7 +281,7 @@ export default function Sky() {
             <TimeBtn label="−10m" onPress={() => setOffset((v) => v - 10)} />
             <Squish onPress={() => { tap(); setOffset(0); }} style={{ flex: 1, alignItems: 'center' }}>
               <Text style={{ fontFamily: F.mono, fontSize: 13, color: live ? '#EDE9E1' : c.accent, fontVariant: ['tabular-nums'] }}>{fmtClock(when, s.hour12, true)}</Text>
-              <Text style={{ fontFamily: F.monoMedium, fontSize: 9.5, letterSpacing: 0.8, color: live ? c.good : c.accent }}>{live ? 'LIVE' : `${offset > 0 ? '+' : ''}${offset >= 60 || offset <= -60 ? `${(offset / 60).toFixed(1)}h` : `${offset}m`} · TAP FOR NOW`}</Text>
+              <Text style={{ fontFamily: F.monoMedium, fontSize: 11, letterSpacing: 0.4, color: live ? c.good : c.accent }}>{live ? 'LIVE' : `${offset > 0 ? '+' : ''}${offset >= 60 || offset <= -60 ? `${(offset / 60).toFixed(1)}h` : `${offset}m`} · TAP FOR NOW`}</Text>
             </Squish>
             <TimeBtn label="+10m" onPress={() => setOffset((v) => v + 10)} />
             <TimeBtn label="+1h" onPress={() => setOffset((v) => v + 60)} />

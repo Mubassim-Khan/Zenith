@@ -4,6 +4,7 @@
  * date and site come from CelesTrak's SATCAT once per satellite and are cached on the phone for a month.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetchFor, fromServer } from './api';
 import { useEffect, useState } from 'react';
 
 export type SatType = 'station' | 'comms' | 'nav' | 'weather' | 'earth' | 'science' | 'amateur' | 'military' | 'rocket' | 'debris' | 'other';
@@ -109,17 +110,13 @@ export async function fetchSatcat(norad: number): Promise<SatCat | null> {
       if (Date.now() - c.at < TTL) { memo.set(norad, c.v); return c.v; }
     }
   } catch { /* fetch below */ }
-  const ctl = new AbortController();
-  const to = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const res = await fetch(`https://celestrak.org/satcat/records.php?CATNR=${norad}&FORMAT=json`, { signal: ctl.signal });
-    if (!res.ok) throw new Error(String(res.status));
-    const arr = await res.json();
-    const v = parseSatcat(Array.isArray(arr) ? arr[0] : null);
-    memo.set(norad, v);
-    AsyncStorage.setItem(KEY(norad), JSON.stringify({ at: Date.now(), v })).catch(() => {});
-    return v;
-  } finally { clearTimeout(to); }
+  const res = (await fromServer(`/v1/satcat/${norad}`)) ?? (await fetchFor(`https://celestrak.org/satcat/records.php?CATNR=${norad}&FORMAT=json`, 12_000));
+  if (!res.ok) throw new Error(String(res.status));
+  const arr = await res.json();
+  const v = parseSatcat(Array.isArray(arr) ? arr[0] : null);
+  memo.set(norad, v);
+  AsyncStorage.setItem(KEY(norad), JSON.stringify({ at: Date.now(), v })).catch(() => {});
+  return v;
 }
 
 /** SATCAT record for a satellite: undefined while loading, null if unknown or offline. */

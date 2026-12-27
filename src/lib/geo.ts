@@ -35,3 +35,9 @@ export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: numbe
   const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
   return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
+
+/** Compass direction to set out in from the first place to reach the second. */
+export const bearing = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+  const D = Math.PI / 180, dl = (lon2 - lon1) * D, a = lat1 * D, b = lat2 * D;
+  return (Math.atan2(Math.sin(dl) * Math.cos(b), Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(dl)) / D + 360) % 360;
+};

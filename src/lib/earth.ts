@@ -313,6 +313,16 @@ export async function searchPlaces(q: string, near?: { lat: number; lon: number 
   }
 }
 
+/** The nearest named place on the map, or null when there is none (open sea, trackless desert) or the geocoder does not answer. */
+export async function nameOf(lat: number, lon: number): Promise<{ name: string; detail: string } | null> {
+  try {
+    const p = (await getJson(`https://photon.komoot.io/reverse?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&radius=12&limit=1&lang=en`, 8000))?.features?.[0]?.properties;
+    if (!p) return null;
+    const parts = [p.city, p.locality, p.district, p.county, p.state, p.name].filter((x: unknown, i: number, a: unknown[]) => x && a.indexOf(x) === i) as string[];
+    return parts.length ? { name: parts[0], detail: [parts[0] !== p.state ? p.state : null, p.country].filter(Boolean).join(', ') } : null;
+  } catch { return null; }
+}
+
 export type Storm = { id: string; name: string; lat: number; lon: number; level: 'Green' | 'Orange' | 'Red'; country: string; to: string };
 
 export function parseStorms(json: any): Storm[] {

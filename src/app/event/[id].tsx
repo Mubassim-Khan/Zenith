@@ -2,8 +2,10 @@ import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { BodyDot, openAR, openBody } from '@/components/kit';
+import { SeenButton } from '@/components/SkyLog';
 import { BackBar, Button, Empty, Item, Screen, Section, StatGrid, T, Tag } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
+import { useNow } from '@/hooks/clock';
 import { useTracker } from '@/hooks/tracker';
 import { bodyMeta, bodyPositions } from '@/lib/astro';
 import { fmtClock, fmtCountdown, fmtDay } from '@/lib/format';
@@ -18,6 +20,7 @@ export default function EventDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const a = useAstro();
   const t = useTracker();
+  const now = useNow();
   const s = useSettings();
   const { c } = useTheme();
   const [msg, setMsg] = useState<string | null>(null);
@@ -26,7 +29,10 @@ export default function EventDetail() {
 
   const where = t.observer && e.bodies.length ? bodyPositions(e.date, t.observer).filter((b) => e.bodies.includes(b.id)) : [];
   const reminderId = s.reminders[e.id];
-  const secs = (e.date.getTime() - t.now) / 1000;
+  const secs = (e.date.getTime() - now) / 1000;
+  // around the moment itself, and only for things that can be seen: a shower lasts the night, a conjunction the evening
+  const span = { meteor: 30, conjunction: 24, eclipse: 3 }[e.kind as string];
+  const seenNow = span != null && e.visibleHere !== false && Math.abs(secs) < span * 3600;
   const toggle = async () => {
     setMsg(null);
     if (reminderId) { await cancelReminder(reminderId); const r = { ...s.reminders }; delete r[e.id]; setSettings({ reminders: r }); return; }
@@ -56,6 +62,7 @@ export default function EventDetail() {
           </Section>
         ) : null}
         {where.length === 2 ? <StatGrid items={[{ label: 'Look', value: cardinal((where[0].az + where[1].az) / 2) }, { label: 'Height', value: `${Math.round((where[0].alt + where[1].alt) / 2)}°` }]} /> : null}
+        {seenNow ? <SeenButton id={`event-${e.id}`} name={e.title} spot={where.find((b) => b.alt > 0) ?? null} /> : null}
         <Button title={reminderId ? 'Reminder set · tap to cancel' : 'Remind me an hour before'} icon={reminderId ? 'notifications' : 'notifications-outline'} kind="secondary" onPress={toggle} />
         {msg ? <T v="small" color={c.warn}>{msg}</T> : null}
         {where[0] && where[0].id !== 'sun' ? <Button title="Find it with the camera" icon="camera" onPress={() => openAR(`body-${where[0].id}`)} /> : null}

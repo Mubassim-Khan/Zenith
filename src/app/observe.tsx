@@ -1,19 +1,23 @@
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import { EventItem, Glyph, BodyDot, openBody, UpcomingRow } from '@/components/kit';
-import { BackBar, Chip, Item, Row, Screen, Section, T, Tag } from '@/components/ui';
+import { Ionicons } from '@expo/vector-icons';
+import { DimChips } from '@/components/Dimmer';
+import { NightVision } from '@/components/NightVision';
+import { EventItem, Glyph, BodyDot, openAR, openBody, UpcomingRow } from '@/components/kit';
+import { BackBar, Button, Card, Chip, Item, Row, Screen, Section, T, Tag } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
+import { useNow } from '@/hooks/clock';
 import { useTracker } from '@/hooks/tracker';
-import { useWeather } from '@/hooks/weather';
-import { useLightPollution } from '@/hooks/lightpollution';
+import { useConditions } from '@/hooks/conditions';
 import { bodyMeta, pointAltAz } from '@/lib/astro';
 import { fmtClock } from '@/lib/format';
 import { cardinal } from '@/lib/geo';
 import { TARGETS } from '@/lib/targets';
-import { cloudAt, nextClear, skyWord } from '@/lib/weather';
+import { cloudAt, nextClear, skyWord, stormBetween } from '@/lib/weather';
+import { lightWord } from '@/lib/skylight';
 import { setSettings, useSettings } from '@/store/settings';
-import { ForceTheme, space, useTheme } from '@/theme';
+import { ForceTheme, useTheme } from '@/theme';
 
 const GEAR = { eye: 'Naked eye', binoculars: 'Binoculars', telescope: 'Telescope' } as const;
 
@@ -27,24 +31,27 @@ export default function Observe() {
 
 function Inner() {
   const t = useTracker();
+  const now = useNow(15_000);
   const a = useAstro();
   const s = useSettings();
   const { c } = useTheme();
-  const { weather } = useWeather();
-  const lp = useLightPollution();
-  const minute = Math.floor(t.now / 60000);
+  const { weather, bortle, outlook, faintest } = useConditions();
+  const lp = { bortle };
+  const minute = Math.floor(now / 60000);
 
   const upNow = useMemo(() => a.bodies.filter((b) => b.id !== 'sun' && b.alt > 8 && (bodyMeta(b.id)?.nakedEye ?? false))
     .sort((x, y) => x.mag - y.mag).slice(0, 4), [a.bodies]);
-  const soon = t.events.filter((e) => e.kind === 'sat' && e.visibility === 'visible' && e.endT > t.now && e.startT - t.now < 40 * 60e3).slice(0, 3);
+  const soon = t.events.filter((e) => e.kind === 'sat' && e.visibility === 'visible' && e.endT > now && e.startT - now < 40 * 60e3).slice(0, 3);
   const targets = useMemo(() => (t.observer ? TARGETS.map((g) => ({ g, ...pointAltAz(g.ra, g.dec, new Date(minute * 60000), t.observer!) }))
     .filter((x) => x.alt > 20 && (lp.bortle == null || lp.bortle <= x.g.maxBortle)).sort((x, y) => y.alt - x.alt) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [minute, t.observer?.lat, t.observer?.lon, lp.bortle]);
-  const coming = a.calendar.filter((e) => e.date.getTime() > t.now && e.date.getTime() < t.now + 60 * 86400e3 && (e.kind === 'conjunction' || e.kind === 'meteor' || e.kind === 'eclipse')).slice(0, 6);
+  const coming = a.calendar.filter((e) => e.date.getTime() > now && e.date.getTime() < now + 60 * 86400e3 && (e.kind === 'conjunction' || e.kind === 'meteor' || e.kind === 'eclipse')).slice(0, 6);
 
-  const cloud = cloudAt(weather, t.now);
-  const clear = cloud != null && cloud > 40 ? nextClear(weather, t.now, t.now + 18 * 3600e3) : null;
+  const cloud = cloudAt(weather, now);
+  const clear = cloud != null && cloud > 40 ? nextClear(weather, now, now + 18 * 3600e3) : null;
+
+  const storm = stormBetween(weather, now, now + 3 * 3600e3);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -53,8 +60,25 @@ function Inner() {
         <View style={{ gap: 6 }}>
           <T v="label">Observing mode</T>
           <T v="title">Go out</T>
-          <T v="body">{cloud != null ? `${skyWord(cloud)} right now (${cloud}% cloud).${clear ? ` Clears around ${fmtClock(clear, s.hour12)}.` : ''}` : 'Let your eyes adjust for 15 minutes; this screen stays red so they do.'}</T>
+          <T v="body">{cloud != null ? `${skyWord(cloud)} right now (${cloud}% cloud).${clear ? ` Forecast to clear around ${fmtClock(clear, s.hour12)}.` : ''}` : 'No forecast: check the sky for storm clouds before you settle in.'}{faintest != null && faintest > 0 ? ` ${lightWord(faintest).title} sky: look for ${lightWord(faintest).see}.` : ''}</T>
         </View>
+
+        {storm ? (
+          <Card tone={c.bad}>
+            <Row gap={12} style={{ alignItems: 'flex-start' }}>
+              <Ionicons name="thunderstorm-outline" size={24} color={c.bad} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <T v="heading">{storm.risk === 'likely' ? 'Thunderstorms forecast' : 'Storms possible'} {storm.from <= now ? 'now' : `from ${fmtClock(storm.from, s.hour12)}`}</T>
+                <T v="body">{storm.risk === 'likely' ? 'Go indoors or into a car.' : 'Keep an eye on the horizon.'} If you hear thunder you are close enough to be struck: go in, and wait 30 minutes after the last of it.</T>
+                <T v="small">A forecast, not live lightning detection.</T>
+              </View>
+            </Row>
+          </Card>
+        ) : null}
+        {outlook?.advice.filter((x) => x.key === 'wind' || x.key === 'dew' || x.key === 'cold').map((x) => <T key={x.key} v="small">{x.text}</T>)}
+
+        <Button big title="Guide me with the camera" icon="camera" onPress={() => openAR()} />
+        <NightVision />
 
         <View style={{ gap: 6 }}>
           <T v="label">Screen look</T>
@@ -63,11 +87,13 @@ function Inner() {
             <Chip label="Dark" icon="moon-outline" active={s.observeTheme === 'night'} onPress={() => setSettings({ observeTheme: 'night' })} />
             <Chip label="Match the app" icon="contrast-outline" active={s.observeTheme === 'app'} onPress={() => setSettings({ observeTheme: 'app' })} />
           </Row>
+          <T v="label" style={{ marginTop: 6 }}>Extra dimming</T>
+          <DimChips />
           <T v="small">{s.observeTheme === 'red' ? 'Red keeps your eyes dark-adapted so faint stars stay visible. Takes about 15 minutes outdoors to build up.' : s.observeTheme === 'night' ? 'Dark, but still bright enough to cost you some night vision.' : 'Uses your normal theme. A bright theme will reset your night vision.'}</T>
         </View>
 
         <Section label="Up right now">
-          {soon.map((e) => <UpcomingRow key={e.key} e={e} now={t.now} hour12={s.hour12} />)}
+          {soon.map((e) => <UpcomingRow key={e.key} e={e} hour12={s.hour12} />)}
           {upNow.map((b) => (
             <Item key={b.id} leading={<BodyDot id={b.id} />} title={b.name} sub={`${Math.round(b.alt)}° up in the ${cardinal(b.az)} · ${b.constellation}`}
               trailing={<T v="mono">{b.id === 'moon' ? `${Math.round(b.illum * 100)}%` : `mag ${b.mag.toFixed(1)}`}</T>} onPress={() => openBody(b.id)} />

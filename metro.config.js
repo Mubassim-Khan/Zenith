@@ -13,6 +13,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return upstream ? upstream(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
 };
 
+// MapLibre travels with the app as a text file (assets/maplibre), so Metro must treat .txt as an asset.
+config.resolver.assetExts.push('txt');
+
 // Browsers can't read the ADS-B feeds directly (no CORS headers), so the dev server relays them for the web build:
 // GET /__adsb?lat=..&lon=..&nm=..  ->  adsb.fi, falling back to adsb.lol. Native builds call the feeds directly.
 const FEEDS = [

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { GroupId } from '@/lib/tle';
 import type { Units } from '@/lib/format';
-import type { Sighting } from '@/lib/skylog';
+import { hydrateLog, unsavedLog } from './log';
 
 export type SkyOptions = {
   atmosphere: boolean; // daylight sky glow; off = pure black space even at noon, so stars show all day
@@ -12,9 +12,10 @@ export type SkyOptions = {
   cardinals: boolean; // N / NE / E ... markers on the horizon
   eqGrid: boolean; // equatorial (RA/Dec) grid
   starDensity: number; // -2 .. +2 magnitudes added to the faintest star drawn
-  bortle: number; // light pollution, 1 (pristine) .. 9 (inner city); 0 = ignore
+  bortle: number; // light pollution, 1 (pristine) .. 9 (inner city); 0 = estimate it from the location
+  real: boolean; // true = only the stars you could really see from here now; false = a perfect dark sky
 };
-export const DEFAULT_SKY: SkyOptions = { atmosphere: true, ground: true, labels: true, cardinals: true, eqGrid: false, starDensity: 0, bortle: 0 };
+export const DEFAULT_SKY: SkyOptions = { atmosphere: true, ground: true, labels: true, cardinals: true, eqGrid: false, starDensity: 0, bortle: 0, real: true };
 
 export type Settings = {
   onboarded: boolean;
@@ -35,8 +36,10 @@ export type Settings = {
   reminders: Record<string, string>; // pass id -> notification id
   /** how hard phone-pointing mode smooths the sensors */
   gyroSmoothing: 'responsive' | 'balanced' | 'steady';
-  /** Map tab: every satellite on Earth, or only those above your horizon */
-  mapScope: 'world' | 'nearby';
+  /** Map tab: every satellite on Earth, only those above your horizon, or the buildings around you */
+  mapScope: 'world' | 'nearby' | 'street';
+  /** Map tab: the world as a globe rather than a flat map */
+  mapGlobe: boolean;
   mapFilter: 'air' | 'sat' | 'all';
   mapStyle: 'minimal' | 'satellite' | 'light';
   /** Map tab: which satellite families to draw (empty = all) */
@@ -44,7 +47,7 @@ export type Settings = {
   /** NORAD ids of satellites to be notified about on every pass */
   watch: number[];
   /** automatic pass alerts: anything passing nearly overhead, and any pass you can see with your eyes */
-  alerts: { overhead: boolean; visible: boolean };
+  alerts: { overhead: boolean; visible: boolean; /** no "visible pass" alert when the forecast hides it */ skipCloudy: boolean; /** a rocket launch that could be seen from here */ launches: boolean; /** the ISS crossing the Moon, at home or a short drive away */ transits: boolean };
   /** Earth tab: imagery layer and place-name labels */
   earthLayer: 'detail' | 'today' | 'live' | 'infrared' | 'night';
   earthLabels: boolean;
@@ -56,12 +59,22 @@ export type Settings = {
   topPanel: boolean;
   /** a sunset notification on each of the next evenings: what tonight's sky has to offer */
   digest: boolean;
+  /** the evening notification: only tonight's one pick and a short line, or everything worth seeing */
+  digestStyle: 'one' | 'full';
+  /** the last month (2026-12) whose look back was opened or put away on Tonight */
+  recapSeen: string;
   /** the "get a nudge at dusk" card on Tonight was dismissed */
   digestDismissed: boolean;
   /** the look of the "Go out" screen: red (keeps night vision), the dark theme, or whatever the app is using */
   observeTheme: 'red' | 'night' | 'app';
-  /** things you went out and saw (the sky log) */
-  log: Sighting[];
+  /** switch the whole app to red while it is dark outside */
+  redAfterDark: boolean;
+  /** extra dimming (0 .. 0.75) on red and observing screens, for when the phone's lowest brightness is still too bright */
+  dim: number;
+  /** "tell me when it clears" is on */
+  clearAlert: boolean;
+  /** crash and speed reports (never where you are); off until asked for */
+  reports: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -82,20 +95,26 @@ export const DEFAULTS: Settings = {
   reminders: {},
   gyroSmoothing: 'balanced',
   mapScope: 'world',
+  mapGlobe: true,
   mapFilter: 'all',
   mapStyle: 'minimal',
   mapSatTypes: [],
   watch: [],
-  alerts: { overhead: false, visible: false },
+  alerts: { overhead: false, visible: false, skipCloudy: true, launches: false, transits: false },
   earthLayer: 'today',
   earthLabels: true,
   earthCard: true,
   exploreMode: 'earth',
   topPanel: true,
   digest: false,
+  digestStyle: 'one',
+  recapSeen: '',
   digestDismissed: false,
   observeTheme: 'red',
-  log: [],
+  redAfterDark: false,
+  dim: 0,
+  clearAlert: false,
+  reports: false,
 };
 
 const KEY = 'zenith:settings:v1';
@@ -127,8 +146,12 @@ export function hydrateSettings() {
       try {
         const raw = await AsyncStorage.getItem(KEY);
         // anything changed during the load is applied on top of what was saved, not thrown away
-        if (raw) state = dirty ? { ...merge(JSON.parse(raw)), ...pending } : merge(JSON.parse(raw));
+        const old = raw ? JSON.parse(raw) : null;
+        // the sky log used to be part of this: moved to its own place before anything here is saved without it
+        await hydrateLog(old?.log);
+        if (old) state = dirty ? { ...merge(old), ...pending } : merge(old);
       } catch { /* first run or unreadable: keep defaults */ }
+      await hydrateLog(); // already done above unless the settings could not be read
       hydrated = true;
       if (dirty) persist(true);
       emit();
@@ -149,7 +172,8 @@ function persist(now = false) {
   if (timer) { clearTimeout(timer); timer = null; }
   const write = () => {
     timer = null;
-    const json = JSON.stringify(state);
+    const log = unsavedLog();
+    const json = JSON.stringify(log ? { ...state, log } : state);
     writing = writing.then(() => AsyncStorage.setItem(KEY, json)).catch(() => {});
   };
   if (now) write(); else timer = setTimeout(write, 250);

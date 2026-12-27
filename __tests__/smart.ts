@@ -17,7 +17,7 @@ check('streak survives until you have had a chance to go out', streak(log, at(12
 check('streak breaks after a missed night', streak(log, at(14, 22)) === 0, streak(log, at(14, 22)));
 check('same sighting is not added twice', addSighting(log, { id: 'a', name: 'ISS', t: 1 }).length === log.length);
 check('different things seen', uniqueSeen(log) === 2, uniqueSeen(log));
-check('last week marks the right nights', JSON.stringify(lastWeek(log, at(11, 22)).slice(-2)) === '[true,true]', lastWeek(log, at(11, 22)));
+check('last week marks the right nights', JSON.stringify(lastWeek(log, at(11, 22)).slice(-2)) === '["seen","seen"]', lastWeek(log, at(11, 22)));
 
 // ---- weather
 const H = 3600;

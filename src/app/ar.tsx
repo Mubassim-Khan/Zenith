@@ -12,6 +12,7 @@ import { Button, tap } from '@/components/ui';
 import { useAstro } from '@/hooks/astro';
 import { useOrientation } from '@/hooks/orientation';
 import { useSmoothPose } from '@/hooks/useSmoothPose';
+import { useLive } from '@/hooks/live';
 import { useTracker } from '@/hooks/tracker';
 import { useTrail } from '@/hooks/useTrail';
 import { planeAt } from '@/lib/adsb';
@@ -36,6 +37,7 @@ const INK = '#F2EEE6';
 export default function AR() {
   const { target: targetParam } = useLocalSearchParams<{ target?: string }>();
   const t = useTracker();
+  const lv = useLive();
   const a = useAstro();
   const s = useSettings();
   const { c, mode } = useTheme();
@@ -51,16 +53,16 @@ export default function AR() {
   const accent = c.accent;
 
   // ---- sky scene (stars, constellations, planets) for the overlay
-  const scene = useMemo(() => (t.observer ? buildScene(new Date(t.now), t.observer, a.bodies) : null),
+  const scene = useMemo(() => (t.observer ? buildScene(new Date(lv.now), t.observer, a.bodies) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [Math.floor(t.now / 30000), t.observer?.lat, t.observer?.lon, a.bodies]);
+    [Math.floor(lv.now / 30000), t.observer?.lat, t.observer?.lon, a.bodies]);
   const sunAlt = a.bodies.find((b) => b.id === 'sun')?.alt ?? -30;
 
   // ---- resolve any target id to a position / upcoming appearance
   const resolve = (id: string): Target | null => {
     if (!t.observer) return null;
     if (id.startsWith('sat-') || id.startsWith('air-')) {
-      const ob = t.objects.find((x) => x.id === id);
+      const ob = lv.objects.find((x) => x.id === id);
       const ev = t.events.find((e) => e.id === id);
       if (!ob && !ev) return null;
       return { id, name: ob?.name ?? ev!.name, kind: id.startsWith('sat-') ? 'sat' : 'air', az: ob && ob.el > 0 ? ob.az : undefined, alt: ob && ob.el > 0 ? ob.el : undefined,
@@ -78,7 +80,7 @@ export default function AR() {
     if (id.startsWith('star-')) {
       const st = starByHip(Number(id.slice(5)));
       if (!st) return null;
-      const h = altAz(st.ra, st.dec, t.observer.lat, lstDeg(new Date(t.now), t.observer.lon));
+      const h = altAz(st.ra, st.dec, t.observer.lat, lstDeg(new Date(lv.now), t.observer.lon));
       const v = a.night ? fixedObjectVisibility(st.ra, st.dec, t.observer, a.night) : null;
       return { id, name: st.name ?? `HIP ${st.hip}`, kind: 'star', az: h.alt > 0 ? h.az : undefined, alt: h.alt > 0 ? h.alt : undefined,
         appearT: h.alt <= 0 && v?.rise ? v.rise.getTime() : undefined, appearAz: h.alt <= 0 ? v?.transitAz : undefined, appearAlt: 5, sub: `magnitude ${st.mag.toFixed(1)}` };
@@ -92,15 +94,15 @@ export default function AR() {
     const seen = new Set<string>();
     const add = (id: string) => { if (seen.has(id)) return; const r = resolve(id); if (r) { out.push(r); seen.add(id); } };
     a.bodies.filter((b) => b.id !== 'sun' && b.alt > 5 && bodyMeta(b.id)!.nakedEye).sort((x, y) => x.mag - y.mag).forEach((b) => add(`body-${b.id}`));
-    t.events.filter((e) => e.endT > t.now).slice(0, 10).forEach((e) => add(e.id));
-    t.objects.filter((x) => x.el > s.minElev).sort((x, y) => y.el - x.el).slice(0, 6).forEach((x) => add(x.id));
+    t.events.filter((e) => e.endT > lv.now).slice(0, 10).forEach((e) => add(e.id));
+    lv.objects.filter((x) => x.el > s.minElev).sort((x, y) => y.el - x.el).slice(0, 6).forEach((x) => add(x.id));
     const L = s.layers;
     return out.filter((x) => (x.kind === 'sat' ? L.sats : x.kind === 'air' ? L.planes : L.stars || L.planets));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a.bodies, t.events, t.objects, t.now, s.minElev, s.layers]);
+  }, [a.bodies, t.events, lv.objects, lv.now, s.minElev, s.layers]);
 
   const target = (sel ? resolve(sel) : null) ?? (sel ? null : targets[0] ?? null);
-  const trailObj = target && (target.kind === 'sat' || target.kind === 'air') ? t.objects.find((x) => x.id === target.id) : undefined;
+  const trailObj = target && (target.kind === 'sat' || target.kind === 'air') ? lv.objects.find((x) => x.id === target.id) : undefined;
   const trail = useTrail(trailObj, 600);
 
   // ---- camera pose and projection
@@ -111,12 +113,12 @@ export default function AR() {
   // where the target is heading (8 s ahead)
   const ahead = useMemo(() => {
     if (!trailObj || !t.observer) return null;
-    const when = t.now + 8000;
+    const when = lv.now + 8000;
     if (trailObj.kind === 'sat') { const d = t.satDefs.get(Number(trailObj.id.slice(4))); const l = d ? satLook(d, makeCtx(new Date(when), t.observer)) : null; return l ? { az: l.az, el: l.el } : null; }
     const raw = t.rawPlanes.get(trailObj.id.slice(4)); const l = raw ? planeAt(raw, t.planeFetchedAt, when, t.observer) : null;
     return l ? { az: l.az, el: l.el } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trailObj?.id, Math.floor(t.now / 1000)]);
+  }, [trailObj?.id, Math.floor(lv.now / 1000)]);
 
   // drag-to-look fallback (no sensors)
   const last = useRef({ dx: 0, dy: 0 });
@@ -145,7 +147,7 @@ export default function AR() {
       if (onTarget) { headline = `${target.name} is in view`; sub = `${Math.round(target.alt!)}° up · ${cardinal(target.az!)}${target.sub ? ` · ${target.sub}` : ''}`; }
       else { headline = `${guide!.dAz > 0 ? 'Turn right' : 'Turn left'} ${Math.round(Math.abs(guide!.dAz))}°`; sub = `then tilt ${guide!.dEl > 0 ? 'up' : 'down'} ${Math.round(Math.abs(guide!.dEl))}° for ${target.name}`; }
     } else if (target.appearT) {
-      const secs = (target.appearT - t.now) / 1000;
+      const secs = (target.appearT - lv.now) / 1000;
       headline = secs > 1 ? `${target.name} in ${fmtCountdown(secs)}` : `${target.name} appearing now`;
       sub = `Look ${cardinal(target.appearAz ?? 0)}, low over the horizon, from ${fmtClock(target.appearT, s.hour12)}${target.endAz != null ? `, then it moves ${cardinal(target.endAz)}` : ''}${target.peakEl ? `, up to ${Math.round(target.peakEl)}°` : ''}.`;
     } else { headline = `${target.name} is below the horizon`; sub = 'Not in your sky soon.'; }
@@ -171,7 +173,7 @@ export default function AR() {
       <View style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${rollDeg}deg` }] }]} pointerEvents="none">
         {scene ? (
           <SkyCanvas transparent view={{ az: sm.heading, alt: sm.pitch, fov: s.fov, w: size.w, h: size.h, proj: 'rect' }} scene={scene} sunAlt={sunAlt}
-            objects={t.objects} selectedId={target?.id} layers={{ ...s.layers, grid: false, milkyWay: s.layers.milkyWay && !perm?.granted }} c={c} mode={mode} trail={trail.sky} />
+            objects={lv.objects} selectedId={target?.id} layers={{ ...s.layers, grid: false, milkyWay: s.layers.milkyWay && !perm?.granted }} c={c} mode={mode} trail={trail.sky} />
         ) : null}
         <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill}>
           {tp?.inView ? (
@@ -254,7 +256,7 @@ export default function AR() {
                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: mode === 'red' ? c.text : col }} />
                 <View>
                   <Text style={styles.chipT} numberOfLines={1}>{x.name}</Text>
-                  <Text style={styles.chipSub}>{x.alt != null ? `up · ${Math.round(x.alt)}°` : x.appearT ? `in ${fmtCountdown((x.appearT - t.now) / 1000)}` : 'soon'}</Text>
+                  <Text style={styles.chipSub}>{x.alt != null ? `up · ${Math.round(x.alt)}°` : x.appearT ? `in ${fmtCountdown((x.appearT - lv.now) / 1000)}` : 'soon'}</Text>
                 </View>
                </Glass>
               </Squish>

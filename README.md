@@ -47,7 +47,7 @@ The zenith is the point directly above your head. It is the one place in the sky
 <tr><td width="50%" valign="top">
 
 ### 🌙 Tonight
-A one-line summary of the night ("a thin crescent rises at 3:17 am: an excellent night for faint stars"), sunset, true darkness, Moon and a **dark-sky score**. A countdown to the next pass you can see, the best things to look at tonight, and what is overhead right now.
+The sky outside your window as the forecast has it, then **one answer**: go out, wait until 11, or stay in because storms are forecast. Below it, the whole night on one line (stars, cloud, Moon, passes: slide to read any moment) and the three best things to look at. It knows your light pollution, and can find **somewhere darker** within 150 km. *Observing mode* turns the screen red, times your night vision and warns of storm risk. On Android there is a home-screen widget.
 
 ### ✨ Sky
 A Stellarium-style planetarium drawn with Skia: ~5,000 Hipparcos stars in true colour, constellations, the Milky Way, Messier objects, the Sun, Moon and planets, plus live satellites and aircraft. Drag, pinch, tap anything, scrub time, or hold the phone up and it follows the gyroscope. The ground turns to grass by daylight.
@@ -60,13 +60,15 @@ Camera AR: the same sky laid over the camera image, with a compass tape, a retic
 ### 🌍 Earth
 Two views behind one switch:
 - **Imagery**: the ground from orbit. *Daily* true colour from NOAA-20 and NOAA-21 (gaps between their passes are filled pixel by pixel) that sharpens as you zoom: yesterday at 250 m, this week at 30 m (Landsat + Sentinel-2), then street-level photos, *Live clouds* and *Storms (IR)* from GOES and Himawari every 10 minutes, *Night lights*, and *Detail* photos down to ~30 cm. Every picture says **when it was taken**, and you can step back through the days. Active tropical cyclones are marked; any place can be searched.
-- **Live map**: every satellite worldwide or just those above you, filtered by type (stations, navigation, weather, Starlink…), and live aircraft with trails, routes and ETAs.
+- **Live map**: every satellite worldwide on a 3D globe, flying at its true height (or on a flat map), or just those above you, filtered by type (stations, navigation, weather, Starlink…), and live aircraft with trails, routes and ETAs. **Street 3D** shows the buildings around you.
+- **Rocket launches**: what goes up next, whether you might see it from where you are and which way to look, with an optional alert.
+- **ISS across the Moon**: the second it happens, whether it does so from home, and otherwise the nearest place where it does.
 
 ### 📖 Almanac
 Planets (next good view), stars and constellations (best month), 24 h of satellite passes, and events: Moon phases, conjunctions, oppositions, eclipses visible from you, solstices and meteor showers rated for moonlight.
 
 ### 🔔 Alerts
-Watch any satellite and get a notification before each pass, or turn on automatic alerts for anything passing overhead or bright enough to see.
+Watch any satellite and get a notification before each pass, or turn on automatic alerts for anything passing overhead or bright enough to see (passes under heavy cloud are skipped). Ask to be told when tonight should clear.
 
 </td></tr>
 </table>
@@ -75,7 +77,7 @@ Detail pages explain each object in plain words: what a satellite is for, who la
 
 ## How it works
 
-Everything is computed **on the phone**. There is no backend and no API key; the app only downloads public data.
+Everything is computed **on the phone**. No backend or API key is needed; the app only downloads public data. An optional [caching server](server/README.md) can stand between the app and the busier feeds once many people use it.
 
 ```mermaid
 flowchart LR
@@ -129,15 +131,17 @@ npx expo start          # scan the QR code with a development build, or press w 
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Satellites vs Skyfield, AR projection, aircraft dead-reckoning, star transforms, orientation filter, updater rules, detail parsers |
+| `npm test` | Satellites vs Skyfield, AR projection, aircraft dead-reckoning, star transforms, orientation filter, updater rules, detail parsers, weather verdicts, light index, aurora, text contrast; that the fast pass scan and planet windows match the exact ones; that the sky log survives upgrades and resets; the caching server; tonight’s pick, streaks, the passport and station crews; launches in view, and Moon crossings against an independent calculation |
 | `npx tsc --noEmit` | Type check |
 | `npx expo lint` | Lint |
+| `npx tsx __tests__/bench.ts` | Time a day of pass predictions (needs `python/visual.tle`) |
+| `node server/node.mjs` | Run the caching server locally; start the app with `EXPO_PUBLIC_API_URL=http://<your address>:8788` to use it |
 | `node scripts/build-data.mjs` | Rebuild bundled stars, constellations, Milky Way, Messier, coastlines |
 | `node scripts/build-brand.mjs` | Rebuild icons and splash |
 
 ## Releases and updates
 
-Every push to `main` builds an APK on GitHub Actions ([`android-apk.yml`](.github/workflows/android-apk.yml)) and publishes it as a release (`v1.0.<run>`). No Expo account or build queue is needed. By default only 64-bit ARM is built (practically every phone from the last eight years); run the workflow manually for other ABIs.
+Every push to `main` is type-checked, linted and tested; only if that passes does it build an APK on GitHub Actions ([`android-apk.yml`](.github/workflows/android-apk.yml)) and publishes it as a release (`v1.0.<run>`). No Expo account or build queue is needed. By default only 64-bit ARM is built (practically every phone from the last eight years); run the workflow manually for other ABIs.
 
 The installed app **checks for a new release every time it opens** and when you come back to it. *Download & install* shows progress and then hands the APK to Android's installer; *Remind me later* waits 24 hours; *Skip this version* waits for the next one. **Settings → Data → Check for updates** always checks.
 
@@ -162,6 +166,7 @@ Switching from the debug key to your own key changes the app's identity, so **th
 | Data | Source | Licence / terms |
 | --- | --- | --- |
 | Satellite orbits, catalogue | [CelesTrak](https://celestrak.org) | Free, attribution |
+| Space station crews, rocket launches | [The Space Devs, Launch Library 2](https://thespacedevs.com/llapi) | Free for about 15 requests an hour; commercial terms not confirmed |
 | Aircraft | [adsb.fi](https://adsb.fi), [adsb.lol](https://adsb.lol), OpenSky tracks | Community feeds, non-commercial |
 | Daily, weekly, live and night imagery | [NASA GIBS](https://earthdata.nasa.gov/gibs) / ESDIS (NOAA-20/21 VIIRS, HLS Landsat + Sentinel-2, GOES, Himawari) | Public domain, attribution |
 | Detail photos and dates | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri terms, attribution |
@@ -169,7 +174,25 @@ Switching from the debug key to your own key changes the app's identity, so **th
 | Stars | Hipparcos; facts from [SIMBAD](https://simbad.cds.unistra.fr) | Free, attribution |
 | Planets, Moon, events | [astronomy-engine](https://github.com/cosinekitty/astronomy) | MIT |
 | Places | [Photon](https://photon.komoot.io) (OpenStreetMap), [Open-Meteo geocoding](https://open-meteo.com) (GeoNames) | ODbL / CC BY 4.0 |
+| Weather, haze | [Open-Meteo](https://open-meteo.com) forecast and air quality (CAMS) | CC BY 4.0, free for non-commercial use |
+| Light pollution | [NASA Black Marble](https://earthdata.nasa.gov/gibs) 2016 night lights, turned into an estimated Bortle class | Public domain, attribution |
+| Aurora | [NOAA SWPC](https://www.swpc.noaa.gov) Kp forecast | Public domain |
 | Cyclones | [GDACS](https://www.gdacs.org) (UN, EU JRC) | Free, attribution |
+| Map engine | [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 5.6.0, bundled in `assets/maplibre` | BSD-3-Clause |
+
+**Before earning money with it.** As a free app this is within the terms above as we read them (checked December 2026; this is not legal advice). Ads, a paid version or a subscription would change that:
+
+| Source | Free use | To go commercial |
+| --- | --- | --- |
+| Open-Meteo | Non-commercial, under 10,000 calls a day in total ([terms](https://open-meteo.com/en/terms)) | Paid plan |
+| adsb.fi | Personal, non-commercial, with a link ([terms](https://github.com/adsbfi/opendata/blob/main/README.md)) | Ask them |
+| OpenSky | Research and non-commercial; 400 credits a day without an account, 4,000 with one ([docs](https://openskynetwork.github.io/opensky-api/rest.html)) | Ask them |
+| EOX Sentinel-2 cloudless | Non-commercial ([licence](https://cloudless.eox.at/documentation/license)) | Paid licence |
+| Esri World Imagery | Not confirmed for apps without an ArcGIS account | Check the item's terms first |
+
+## Privacy
+
+Your position stays on the phone except as part of a request for something near you (weather, aircraft, place names, map tiles). The sky log never leaves it, unless you share a picture of a sighting yourself; that picture never says where you were. **Crash and speed reports** (Settings → Data) are off unless you turn them on, and carry no location and no identifier. Without `EXPO_PUBLIC_API_URL` they are not sent anywhere: you can read and share them yourself.
 
 ## Design
 

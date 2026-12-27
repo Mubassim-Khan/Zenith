@@ -2,10 +2,14 @@ import { useLocalSearchParams } from 'expo-router';
 import React from 'react';
 import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { openAR, openPass } from '@/components/kit';
+import { CrewSection } from '@/components/CrewSection';
 import { PlaneGlyph } from '@/components/PlaneGlyph';
 import { SkyChart } from '@/components/SkyChart';
 import { BackBar, Button, Empty, Item, Row, Screen, Section, Skeleton, StatGrid, T, Tag, tap, type IconName } from '@/components/ui';
 import { Ionicons } from '@expo/vector-icons';
+import { useConditions } from '@/hooks/conditions';
+import { outlookAt } from '@/lib/weather';
+import { useLive } from '@/hooks/live';
 import { useTracker, type Obj } from '@/hooks/tracker';
 import { useFlight } from '@/hooks/useFlight';
 import { useTrail } from '@/hooks/useTrail';
@@ -22,10 +26,12 @@ import { F, kindColor, space, useTheme } from '@/theme';
 export default function ObjectDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTracker();
+  const lv = useLive();
   const s = useSettings();
+  const { weather } = useConditions();
   const { c } = useTheme();
   const { width } = useWindowDimensions();
-  const o = t.objects.find((x) => x.id === id);
+  const o = lv.objects.find((x) => x.id === id);
   const ev = t.events.find((e) => e.id === id);
   const trail = useTrail(o, 900);
   const raw = id?.startsWith('air-') ? t.rawPlanes.get(id.slice(4)) : undefined;
@@ -48,11 +54,12 @@ export default function ObjectDetail() {
         <Screen padTop={false}>
           {type ? <Row gap={8}><Tag label={type.one} icon={type.icon as IconName} color={c.sat} /><Tag label="Below your horizon" color={c.text3} /></Row> : null}
           <T v="title">{ev?.name ?? 'Out of range'}</T>
-          <T v="body">{ev ? `${describeEvent(ev)} Clearly visible ${etaText(ev, t.now)}.` : 'This object is below your horizon or no longer in range.'}</T>
+          <T v="body">{ev ? `${describeEvent(ev)} Clearly visible ${etaText(ev, lv.now)}.` : 'This object is below your horizon or no longer in range.'}</T>
           {ev ? <Button title="Guide me to where it appears" icon="camera" onPress={() => openAR(id)} /> : <Empty icon="planet-outline" title="Nothing to show" body="Try again when it is above your horizon." />}
           {def && type ? (
             <>
               <Button title={watched ? 'Watching: alerts on for every pass' : 'Alert me before every pass'} icon={watched ? 'notifications' : 'notifications-outline'} kind={watched ? 'accent' : 'secondary'} onPress={toggleWatch} />
+              <CrewSection norad={def.norad} />
               <SatFacts def={def} purpose={type.purpose} watched={watched} />
             </>
           ) : null}
@@ -61,9 +68,9 @@ export default function ObjectDetail() {
     );
   }
 
-  const v = verdict(o, t.darkness, s.minElev);
+  const v = verdict(o, lv.darkness, s.minElev, outlookAt(weather, lv.now));
   const tone = v.tone === 'good' ? c.good : v.tone === 'warn' ? c.warn : c.text3;
-  const nextPass = def ? t.passes.find((p) => p.norad === def.norad && p.setT > t.now) : undefined;
+  const nextPass = def ? t.passes.find((p) => p.norad === def.norad && p.setT > lv.now) : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -84,7 +91,7 @@ export default function ObjectDetail() {
           <T v="body">{o.kind === 'air' ? [raw?.desc ?? o.type, raw?.ownOp].filter(Boolean).join(' · ') || o.sub : o.sub}</T>
         </View>
 
-        {o.kind === 'air' ? <FlightCard info={info} o={o} now={t.now} hour12={s.hour12} /> : null}
+        {o.kind === 'air' ? <FlightCard info={info} o={o} now={lv.now} hour12={s.hour12} /> : null}
 
         <T v="body">{v.why}</T>
 
@@ -116,6 +123,7 @@ export default function ObjectDetail() {
           <T v="small" style={{ marginTop: 6 }}>Its path across your sky over the next {o.kind === 'air' ? 'few' : 'fifteen'} minutes</T>
         </View>
 
+        {def ? <CrewSection norad={def.norad} /> : null}
         {def && type ? <SatFacts def={def} purpose={type.purpose} watched={watched} /> : null}
 
         {nextPass ? (

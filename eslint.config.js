@@ -7,4 +7,8 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    // Advice for React Compiler, which this app does not use: worth seeing, not worth stopping a release for.
+    rules: Object.fromEntries(['immutability', 'use-memo', 'refs', 'purity', 'set-state-in-effect'].map((r) => [`react-hooks/${r}`, 'warn'])),
+  },
 ]);

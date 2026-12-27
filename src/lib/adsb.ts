@@ -1,4 +1,5 @@
 import * as sat from 'satellite.js';
+import { fetchFor, fromServer } from './api';
 import { D2R, destination, distanceKm, FT_TO_KM, KT_TO_KMH, Observer, R2D, wrap360 } from './geo';
 import { toGd } from './orbit';
 
@@ -113,11 +114,10 @@ export async function fetchWorldPlanes(force = false): Promise<PlaneFeed> {
   if (worldLoading) return worldLoading;
   worldLoading = (async () => {
     const web = process.env.EXPO_OS === 'web';
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25_000);
     try {
       // browsers can't read OpenSky (no CORS): the web preview goes through the Metro dev server (metro.config.js)
-      const res = await fetch(web ? '/__opensky' : 'https://opensky-network.org/api/states/all', { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      const res = (await fromServer('/v1/world', 25_000))
+        ?? (await fetchFor(web ? '/__opensky' : 'https://opensky-network.org/api/states/all', 25_000, { headers: { Accept: 'application/json' } }));
       if (res.status === 429) {
         const wait = Number(res.headers.get('X-Rate-Limit-Retry-After-Seconds'));
         osBlockedUntil = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 24 * 3600) : 3600) * 1000;
@@ -127,7 +127,7 @@ export async function fetchWorldPlanes(force = false): Promise<PlaneFeed> {
       const now = Date.now();
       worldCache = { planes: parseOpenSky(await res.json(), now).filter((p) => p.alt_baro !== 'ground'), fetchedAt: now, source: 'OpenSky' };
       return worldCache;
-    } finally { clearTimeout(timer); worldLoading = null; }
+    } finally { worldLoading = null; }
   })();
   return worldLoading;
 }
