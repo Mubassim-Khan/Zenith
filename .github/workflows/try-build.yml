@@ -14,6 +14,11 @@ jobs:
   try:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # the same walk with and without R8: what fails only with it is R8's doing
+    strategy:
+      fail-fast: false
+      matrix:
+        minify: ['true', 'false']
     env:
       BUILD_NUMBER: '99999' # so that it does not offer itself the published version as an update
     steps:
@@ -36,16 +41,16 @@ jobs:
         working-directory: android
         run: |
           mkdir -p ../dist
-          for abi in arm64-v8a x86_64; do
+          for abi in ${{ matrix.minify == 'true' && 'arm64-v8a x86_64' || 'x86_64' }}; do
             ./gradlew assembleRelease -PreactNativeArchitectures="$abi" \
-              -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+              -Pandroid.enableMinifyInReleaseBuilds=${{ matrix.minify }} -Pandroid.enableShrinkResourcesInReleaseBuilds=${{ matrix.minify }} \
               --parallel --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" --no-daemon --stacktrace
             cp app/build/outputs/apk/release/app-release.apk "../dist/try-$abi.apk"
           done
-          echo "::notice::size of the app people install: $(stat -c %s ../dist/try-arm64-v8a.apk) bytes"
+          [ ${{ matrix.minify }} = false ] || echo "::notice::size of the app people install: $(stat -c %s ../dist/try-arm64-v8a.apk) bytes"
       - uses: actions/upload-artifact@v4
         with:
-          name: try-apk
+          name: try-apk-r8-${{ matrix.minify }}
           path: dist/*.apk
       - name: Let the emulator use hardware acceleration
         run: |
@@ -60,23 +65,20 @@ jobs:
           cores: 4
           ram-size: 4096M
           script: bash .github/try-app.sh dist/try-x86_64.apk
-      # small copies in the run's notes, which can be read without signing in
-      - name: Show some screens
-        if: always()
-        run: |
-          pip install -q pillow --break-system-packages
-          python3 - <<'PY'
-          import base64, glob, io
-          from PIL import Image
-          for k in ['01-tonight', '02-sky', '80-globe', '81-street', '90-night-bar', '*-ar', '03-earth', '*-launches']:
-              for p in glob.glob(f'shots/{k}.png')[:1]:
-                  try:
-                      im = Image.open(p).convert('RGB'); im.thumbnail((300, 700)); b = io.BytesIO(); im.save(b, 'WEBP', quality=45)
-                      print(f'::notice title={k}::{base64.b64encode(b.getvalue()).decode()}')
-                  except Exception as e: print(f'::warning::{p} {e}')
-          PY
+      # small copies in the run's notes, which can be read without signing in (GitHub takes ten short notes a step)
+      - if: always()
+        run: pip install -q pillow --break-system-packages
+      - name: Show some screens 1
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 01-tonight 02-sky
+      - name: Show some screens 2
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 80-globe 81-street
+      - name: Show some screens 3
+        if: always() && matrix.minify == 'true'
+        run: python3 .github/show-screens.py 90-night-bar 12-ar
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: try-screens
+          name: try-screens-r8-${{ matrix.minify }}
           path: shots

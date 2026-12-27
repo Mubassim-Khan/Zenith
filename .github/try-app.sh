@@ -32,6 +32,16 @@ at=$(grep -oiE 'text="Skip"[^>]*bounds="[^"]*"' shots/ui.xml | grep -oE '\[[0-9]
 if [ -n "$at" ]; then set -- $at; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 20
 else echo "::error::no Skip button on the welcome page"; bad=1; fi
 adb exec-out screencap -p > shots/00-start.png
+press() { read_screen; set -- "$1" $(grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*\"" shots/ui.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' ')
+  [ -n "${5:-}" ] || { echo "::error::no '$1' to press"; bad=1; return; }; adb shell input tap $((($2 + $4) / 2)) $((($3 + $5) / 2)); }
+# does the phone's own location reach the app?
+sleep 40; read_screen
+if grep -qi "locating" shots/ui.xml; then gps="the app is still locating"; else gps="the app has a place: $(words)"; fi
+echo "::notice::location: $gps%0A$(adb shell dumpsys location | grep -iE 'last location|last coarse' | cut -c1-140 | sort -u | head -6 | tr '\n' '~' | sed 's/~/%0A/g')"
+# whatever the answer, the screens below need a place
+adb shell am start -W -a android.intent.action.VIEW -d "zenith:///settings/location" $APP >/dev/null; sleep 6
+press 'Latitude'; sleep 1; adb shell input text 48.8566; press 'Longitude'; sleep 1; adb shell input text 2.3522; adb shell input keyevent 111; sleep 2
+press 'Use these'; sleep 15
 n=1
 for p in '' sky earth almanac launches passport recap darker observe share settings ar; do
   adb shell am start -W -a android.intent.action.VIEW -d "zenith:///$p" $APP >/dev/null
@@ -43,8 +53,6 @@ for p in '' sky earth almanac launches passport recap darker observe share setti
   n=$((n + 1))
 done
 # the live map, which draws on the graphics chip: the globe, then the buildings
-press() { read_screen; set -- "$1" $(grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*\"" shots/ui.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' ')
-  [ -n "${5:-}" ] || { echo "::error::no '$1' to press"; bad=1; return; }; adb shell input tap $((($2 + $4) / 2)) $((($3 + $5) / 2)); }
 adb shell am start -W -a android.intent.action.VIEW -d "zenith:///earth" $APP >/dev/null; sleep 6
 press 'Live map'; sleep 25; adb exec-out screencap -p > shots/80-globe.png; read_screen; seen="$seen%0Aglobe: $(words)"
 press 'Street 3D'; sleep 25; adb exec-out screencap -p > shots/81-street.png
