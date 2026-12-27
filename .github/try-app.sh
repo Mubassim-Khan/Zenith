@@ -17,7 +17,10 @@ adb shell pm grant $APP android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant $APP android.permission.ACCESS_COARSE_LOCATION
 adb shell pm grant $APP android.permission.CAMERA
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
-adb emu geo fix -0.1276 51.5072
+adb shell pm grant $APP android.permission.ACTIVITY_RECOGNITION
+adb shell settings put secure location_mode 3
+( while true; do adb emu geo fix -0.1276 51.5072; sleep 2; done ) >/dev/null 2>&1 &
+place=$!
 adb logcat -c
 adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 45
@@ -39,6 +42,13 @@ for p in '' sky earth almanac launches passport recap darker observe share setti
   if [ -z "$now" ] || [ "$now" != "$first" ]; then echo "::error::the app stopped on '${p:-tonight}'"; bad=1; first=$now; fi
   n=$((n + 1))
 done
+# the live map, which draws on the graphics chip: the globe, then the buildings
+press() { read_screen; set -- "$1" $(grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*\"" shots/ui.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr -c '0-9' ' ')
+  [ -n "${5:-}" ] || { echo "::error::no '$1' to press"; bad=1; return; }; adb shell input tap $((($2 + $4) / 2)) $((($3 + $5) / 2)); }
+adb shell am start -W -a android.intent.action.VIEW -d "zenith:///earth" $APP >/dev/null; sleep 6
+press 'Live map'; sleep 25; adb exec-out screencap -p > shots/80-globe.png; read_screen; seen="$seen%0Aglobe: $(words)"
+press 'Street 3D'; sleep 25; adb exec-out screencap -p > shots/81-street.png
+[ "$(adb shell pidof $APP)" = "$first" ] || { echo "::error::the app stopped on the live map"; bad=1; }
 # the night bar on Tonight: a slanted slide along it must not move the page, a swipe up over it must
 bar() { read_screen
   grep -oE 'content-desc="Tonight from[^>]*bounds="[^"]*"' shots/ui.xml | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr -c '0-9' ' ' | head -1; }
@@ -50,7 +60,8 @@ if [ -n "$b" ]; then
   echo "night bar: before $b, after the slide $after"; [ "$b" = "$after" ] || { echo "::error::sliding the night bar scrolled the page"; bad=1; }
   adb shell input swipe 600 $(($2 + 100)) 600 $(($2 - 500)) 500; sleep 2; up=$(bar)
   echo "::notice::night bar at $b, after a slanted slide $after, after a swipe up $up"; [ "$up" != "$after" ] || { echo "::error::the page does not scroll over the night bar"; bad=1; }
-else echo "::warning::the night bar was not on screen"; fi
+else echo "::error::the night bar was not on screen"; bad=1; fi
+kill $place
 adb shell dumpsys appwidget | grep -i "$APP" > shots/widget.txt || { echo "::error::the widget is not registered"; bad=1; }
 adb logcat -d > shots/log.txt
 grep "ANR in $APP" shots/log.txt && { echo "::error::the app froze"; bad=1; }

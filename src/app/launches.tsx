@@ -26,7 +26,7 @@ export default function Launches() {
       <Screen padTop={false}>
         <View style={{ gap: 6 }}>
           <T v="display">Rocket launches</T>
-          {next.length ? <T v="body">{seen.length ? `${seen.length} of the next ${next.length} might be in view from where you are.` : 'None of these pass close enough to see from where you are. A launch shows up to about 1,000 km away.'}</T> : null}
+          {next.length ? <T v="body">{!observer ? 'Set your location to see which of these you might catch from home.' : seen.length ? `${seen.length} of the next ${next.length} might be in view from where you are.` : 'None of these pass close enough to see from where you are. A launch shows up to about 1,000 km away.'}</T> : null}
         </View>
         {!next.length ? <Empty icon="rocket-outline" title="No list yet" body="It loads the next time you are online." /> : null}
         {seen.length ? <Section label="From where you are">{seen.map((l) => <LaunchRow key={l.id} l={l} o={observer} />)}</Section> : null}

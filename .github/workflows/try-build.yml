@@ -60,6 +60,21 @@ jobs:
           cores: 4
           ram-size: 4096M
           script: bash .github/try-app.sh dist/try-x86_64.apk
+      # small copies in the run's notes, which can be read without signing in
+      - name: Show some screens
+        if: always()
+        run: |
+          pip install -q pillow --break-system-packages
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for k in ['01-tonight', '02-sky', '80-globe', '81-street', '90-night-bar', '*-ar', '03-earth', '*-launches']:
+              for p in glob.glob(f'shots/{k}.png')[:1]:
+                  try:
+                      im = Image.open(p).convert('RGB'); im.thumbnail((300, 700)); b = io.BytesIO(); im.save(b, 'WEBP', quality=45)
+                      print(f'::notice title={k}::{base64.b64encode(b.getvalue()).decode()}')
+                  except Exception as e: print(f'::warning::{p} {e}')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
